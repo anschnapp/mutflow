@@ -1,5 +1,9 @@
 # Changelog
 
+## [Unreleased]
+### Added
+- `mutflow { ignore = listOf(...); falsePositive = listOf(...) }` excludes mutations from the build configuration instead of a comment in production code. A `File.kt:line` entry works exactly like a `// mutflow:ignore` comment on that line; a mutation name as mutflow reports it, `(File.kt:line) original → variant`, excludes only that mutation, and the other mutations on the line keep their names. The compiler warns about an entry that no longer matches any mutation, naming it, so entries do not go stale silently after code moves. The entries reach the compiler plugin like `targets` and apply to every target, JVM and Native; the compiler plugin options are `ignore` and `falsePositive`. (#44)
+
 ## [1.7.1]
 ### Fixed
 - mutflow no longer raises a consumer's `kotlin-stdlib`. The published artifacts required the stdlib mutflow was built with (2.4.20), so a project on Kotlin 2.4.0 or 2.4.10 got its stdlib bumped, production runtime classpath included, since `mutflow-annotations` is an `implementation` dependency. They now require 2.4.0, and the project's own Kotlin version decides. Verified with consumers on Kotlin 2.4.0 and 2.4.10.

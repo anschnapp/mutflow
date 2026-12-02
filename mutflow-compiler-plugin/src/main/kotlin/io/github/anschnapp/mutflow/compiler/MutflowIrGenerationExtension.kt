@@ -2,6 +2,7 @@ package io.github.anschnapp.mutflow.compiler
 
 import org.jetbrains.kotlin.backend.common.extensions.IrGenerationExtension
 import org.jetbrains.kotlin.backend.common.extensions.IrPluginContext
+import org.jetbrains.kotlin.cli.common.messages.CompilerMessageSeverity
 import org.jetbrains.kotlin.cli.common.messages.MessageCollector
 import org.jetbrains.kotlin.ir.declarations.IrModuleFragment
 import org.jetbrains.kotlin.ir.symbols.UnsafeDuringIrConstructionAPI
@@ -21,7 +22,11 @@ class MutflowIrGenerationExtension(
      * JVM-only annotation it cannot name in source. See TestClassAnnotator.
      */
     private val annotateTestClasses: String? = null,
-    private val messageCollector: MessageCollector = MessageCollector.NONE
+    private val messageCollector: MessageCollector = MessageCollector.NONE,
+    /** `mutflow { ignore }` entries; see [SuppressionEntries]. */
+    private val ignore: List<String> = emptyList(),
+    /** `mutflow { falsePositive }` entries; see [SuppressionEntries]. */
+    private val falsePositive: List<String> = emptyList()
 ) : IrGenerationExtension {
 
     companion object {
@@ -40,9 +45,15 @@ class MutflowIrGenerationExtension(
         debug("generate() called!")
         debug("  module: ${moduleFragment.name}")
         debug("  files: ${moduleFragment.files.map { it.fileEntry.name }}")
-        val transformer = MutflowIrTransformer(pluginContext, targetPatterns = targetPatterns)
+        val suppressions = SuppressionEntries(ignore, falsePositive)
+        val transformer = MutflowIrTransformer(pluginContext, targetPatterns = targetPatterns, suppressions = suppressions)
         moduleFragment.transform(transformer, null)
         debug("  transformation complete")
+
+        val fileNames = moduleFragment.files.mapTo(mutableSetOf()) { it.fileEntry.name.substringAfterLast('/') }
+        suppressions.unmatched(fileNames).forEach { warning ->
+            messageCollector.report(CompilerMessageSeverity.WARNING, warning)
+        }
 
         if (annotateTestClasses != null) {
             moduleFragment.transform(
