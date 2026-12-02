@@ -20,11 +20,22 @@ package io.github.anschnapp.mutflow
 internal expect fun nanoTime(): Long
 
 /**
- * Runs [block] while holding the single global registry lock.
+ * Acquires the single global registry lock, waiting while another session holds it.
  * Ensures only one mutation session is active at a time even when
  * multiple test classes run in parallel.
+ *
+ * The lock is not owned by a thread: a suspending session may release it from
+ * another thread than the one that acquired it.
+ *
+ * @throws IllegalStateException if the calling thread already holds the lock
+ *   (a nested session, which would otherwise wait for itself forever)
  */
-internal expect fun <T> withRegistryLock(block: () -> T): T
+internal expect fun acquireRegistryLock()
+
+/**
+ * Releases the lock taken by [acquireRegistryLock].
+ */
+internal expect fun releaseRegistryLock()
 
 /**
  * A mutable list that is safe to append to from multiple threads.

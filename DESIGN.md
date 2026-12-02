@@ -202,7 +202,7 @@ The price is deliberate and has four parts:
 - **Tests change.** Each test wraps its action. This is the main adoption cost.
 - **Gaps are silent.** Code reached only as setup, or by a test that forgot to wrap its action, produces no points and no warning. Pitest would at least report it, as uncovered, survived or incidentally killed. mutflow does not, because a survivor there would not point at any test's claim.
 - **Precondition-only behavior stays unverified.** If no test ever makes it the action, it is never mutated.
-- **Deferred work runs unmutated.** Activation follows the block's dynamic extent, not the action's logical extent. Work the action only schedules and that runs after the block returns sees the original code: a coroutine launched in the block and driven by `advanceUntilIdle()` after it, a lazy `Sequence` or cold `Flow` returned from the block and collected in the assertion, a callback or executor task. No mutant is active when that work runs, so the test can neither kill one there nor reveal a gap. The action has to be driven to completion inside the block.
+- **Deferred work runs unmutated.** Activation follows the block's dynamic extent, not the action's logical extent. Work the action only schedules and that runs after the block returns sees the original code: a coroutine launched in the block and driven by `advanceUntilIdle()` after it (suspend on it inside `coUnderTest {}` instead), a lazy `Sequence` or cold `Flow` returned from the block and collected in the assertion, a callback or executor task. No mutant is active when that work runs, so the test can neither kill one there nor reveal a gap. The action has to be driven to completion inside the block.
 
 No extra machinery is involved: activation scope falls out of the same rule that keeps instrumented code inert without a session (see [Test Build Only](#test-build-only)). The one way to give it up is the JUnit 4 runner's `wrapTestMethods = true`, which wraps whole test methods, rules and `@Before`/`@After` included. That is an adoption escape hatch for suites that cannot be changed, and it trades attributable kills for zero test changes.
 
@@ -857,21 +857,23 @@ The compiler plugin is applied ONLY to the separate mutated compilation the test
 
 **Why not ThreadLocal?** Using `ThreadLocal` for the session would break coroutines (suspend functions can resume on different dispatcher threads) and reactive frameworks (operators run on scheduler threads). We intentionally avoid `ThreadLocal` to keep these doors open for future support.
 
-**Current approach: synchronized `withSession`**
+**Current approach: one registry lock around `withSession` and `coWithSession`**
 
-`MutationRegistry.withSession()` wraps the entire session lifecycle in a `synchronized` block:
+`MutationRegistry.withSession()` wraps the entire session lifecycle in the registry lock:
 
 ```kotlin
-synchronized(lock) {
-    currentSession = Session(activeMutation)
-    try {
-        val result = block()  // production code executes, check() calls read currentSession
-        return result to buildSessionResult()
-    } finally {
-        currentSession = null
-    }
+acquireRegistryLock()
+currentSession = Session(activeMutation)
+try {
+    val result = block()  // production code executes, check() calls read currentSession
+    return result to buildSessionResult()
+} finally {
+    currentSession = null
+    releaseRegistryLock()
 }
 ```
+
+`MutationRegistry.coWithSession()` is the same with a `suspend` block, behind `MutFlow.coUnderTest {}`. It takes the same lock, so blocking and suspending sessions exclude each other. On the JVM the lock is a one-permit `Semaphore` rather than a monitor: a suspending block keeps the lock across suspension points and may resume, and release it, on another thread, which `synchronized` and `ReentrantLock` forbid. A nested session on the thread that holds the lock still fails with "Session already active" instead of waiting for itself, as it did under `synchronized`. Waiting for the lock blocks the calling thread in both variants; no kotlinx-coroutines dependency is needed. On native the lock is a no-op (one process, one session).
 
 The lock keeps two `underTest {}` blocks from overlapping, but it cannot keep two test classes under mutation apart: the session slot is process-global, so a second class's runs would be steered by the first class's active mutation and its verdicts would be meaningless. `MutFlow.createSession()` therefore refuses to open a session while another one is open, and fails with a message pointing at parallel test execution. A test task that runs mutflow classes must run them one class at a time in each JVM (Gradle's `maxParallelForks` is fine, since every fork is its own JVM).
 
@@ -883,13 +885,13 @@ Each test class has its own `MutFlowSession`, but the parameterless `MutFlow.und
 - `MutFlow.underTest {}` looks up the session by current thread ID
 - `MutFlow.endRun(sessionId)` deregisters the thread
 
-This is not a `ThreadLocal` - it's an explicit `ConcurrentHashMap<Long, String>` used only for test-thread routing. The coroutine concern doesn't apply here because `underTest()` is always called from the test thread, before entering the `withSession` synchronized block where production code (potentially using coroutines) executes.
+This is not a `ThreadLocal` - it's an explicit `ConcurrentHashMap<Long, String>` used only for test-thread routing. The coroutine concern doesn't apply here because `underTest()` and `coUnderTest()` look the session up on entry, on the test thread, before the session opens and production code (potentially switching threads) executes.
 
 **Summary of parallel behavior:**
 - Mutation test classes: one at a time per JVM; opening a second session while one is open fails fast instead of producing wrong verdicts
 - Separate JVMs (`maxParallelForks`): fully independent, each has its own registry
 - Other test classes running alongside in the same JVM: fine as long as they do not call mutated code. A `check()` call reads the global session from any thread, so mutated code reached by a parallel test while an `underTest {}` block is open sees the active mutation
-- Coroutines/reactive inside `underTest {}`: works correctly (lock is held for the entire block)
+- Coroutines/reactive inside `underTest {}` or `coUnderTest {}`: works correctly (lock is held for the entire block, across suspension and thread switches)
 
 ## Tradeoffs and Limitations
 
@@ -937,7 +939,8 @@ Code only reached outside `MutFlow.underTest { }` blocks produces no mutations. 
 
 **mutflow-core:**
 - `MutationRegistry` with `check()`, `checkTimeout()`, `startSession()`, `endSession()`, `withSession()` API
-- `withSession()`: synchronized wrapper that ensures only one mutation session is active at a time; its `onSessionEnd` hook delivers discovered points whether the block returns or throws
+- `withSession()`: locked wrapper that ensures only one mutation session is active at a time; its `onSessionEnd` hook delivers discovered points whether the block returns or throws
+- `coWithSession()`: the same for a suspending block, sharing the lock with `withSession()`
 - `checkTimeout()`: compiler-injected loop guard that throws `MutationTimedOutException` when deadline exceeded
 - `tripLoopGuard()` / `resetLoopGuard()`: makes `checkTimeout()` throw regardless of the deadline while a test is over its wall-clock budget
 - Supporting types (`ActiveMutation`, `DiscoveredPoint`, `SessionResult`)

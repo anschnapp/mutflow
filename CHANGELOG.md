@@ -1,5 +1,9 @@
 # Changelog
 
+## [Unreleased]
+### Added
+- `MutFlow.coUnderTest {}`, the suspending counterpart of `underTest {}`. In a coroutine test the action is usually a suspend call inside kotlinx-coroutines-test `runTest { }`, which `underTest {}` cannot take, so tests wrapped the whole `runTest` and had their Arrange step mutated too. `coUnderTest` wraps only the action, may suspend and resume on other threads, and shares one lock with `underTest`. On the JVM the registry lock is now a one-permit semaphore instead of a monitor, so a suspended block can release it from the thread it resumed on; a nested session on the same thread still fails with "Session already active". No new module and no kotlinx-coroutines dependency. (#48)
+
 ## [1.7.1]
 ### Fixed
 - mutflow no longer raises a consumer's `kotlin-stdlib`. The published artifacts required the stdlib mutflow was built with (2.4.20), so a project on Kotlin 2.4.0 or 2.4.10 got its stdlib bumped, production runtime classpath included, since `mutflow-annotations` is an `implementation` dependency. They now require 2.4.0, and the project's own Kotlin version decides. Verified with consumers on Kotlin 2.4.0 and 2.4.10.
