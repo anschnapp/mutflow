@@ -1,5 +1,9 @@
 # Changelog
 
+## [Unreleased]
+### Fixed
+- The `[mutflow] ABORT:` diagnostic of an abandoned test could be missing from the build output. It was printed to `System.out` right before the JVM exits, and a Gradle test worker forwards that output asynchronously, so the exit could drop it. On the JVM it is now also written synchronously to the process's own stderr, which Gradle drains before it reports the worker's exit; it shows up even without `showStandardStreams`. (#42)
+
 ## [1.7.1]
 ### Fixed
 - mutflow no longer raises a consumer's `kotlin-stdlib`. The published artifacts required the stdlib mutflow was built with (2.4.20), so a project on Kotlin 2.4.0 or 2.4.10 got its stdlib bumped, production runtime classpath included, since `mutflow-annotations` is an `implementation` dependency. They now require 2.4.0, and the project's own Kotlin version decides. Verified with consumers on Kotlin 2.4.0 and 2.4.10.
