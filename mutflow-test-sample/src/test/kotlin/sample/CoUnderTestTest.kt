@@ -23,7 +23,7 @@ import kotlin.test.assertTrue
 /**
  * `coUnderTest` puts only the suspending Act step under test: mutations reached from the
  * Arrange step outside it are never discovered, and the ones reached after the coroutine
- * resumes on another thread are killed. The fixture runs in ACCUMULATE mode so its results
+ * suspended (and normally resumed on another thread) are killed. The fixture runs in ACCUMULATE mode so its results
  * file lists every discovered mutation with its verdict.
  */
 class CoUnderTestTest {

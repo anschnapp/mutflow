@@ -214,16 +214,25 @@ class MutationRegistryTest {
     fun `coWithSession records points after resuming on another thread and releases the lock there`() {
         val testThread = Thread.currentThread()
         var resumedOn: Thread? = null
-
-        val (result, sessionResult) = runSuspending {
+        val suspended = CompletableFuture<Continuation<Unit>>()
+        val completed = CompletableFuture<Pair<String, SessionResult>>()
+        val suspendingTest: suspend () -> Pair<String, SessionResult> = {
             MutationRegistry.coWithSession {
                 check("point-a", 1)
-                suspendCoroutine { continuation -> thread { continuation.resume(Unit) } }
+                suspendCoroutine<Unit> { suspended.complete(it) }
                 resumedOn = Thread.currentThread()
                 check("point-b", 1)
                 "done"
             }
         }
+        suspendingTest.startCoroutine(Continuation(EmptyCoroutineContext) { outcome ->
+            outcome.fold(completed::complete, completed::completeExceptionally)
+        })
+
+        // Resumed only once the coroutine has suspended, so it cannot continue on this thread.
+        val continuation = suspended.get(5, TimeUnit.SECONDS)
+        thread { continuation.resume(Unit) }
+        val (result, sessionResult) = completed.get(5, TimeUnit.SECONDS)
 
         assertNotSame(testThread, resumedOn, "the block must have resumed on another thread")
         assertEquals("done", result)
