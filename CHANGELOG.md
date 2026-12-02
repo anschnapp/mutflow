@@ -1,5 +1,9 @@
 # Changelog
 
+## [Unreleased]
+### Added
+- In `ACCUMULATE` mode, an abandoned test also leaves its `[mutflow] ABORT` diagnostic in the results directory as `<TestClass>.abort.txt` (`MUTFLOW_RESULTS_DIR`, else `build/mutflow/results`). The test JVM exits before the class writes its results file, so a tool reading the directory had nothing that said which test and mutation stopped the run. Written best effort before the exit; `mutflowAccumulateReport` reads only `.json` and ignores it. (#42)
+
 ## [1.7.1]
 ### Fixed
 - mutflow no longer raises a consumer's `kotlin-stdlib`. The published artifacts required the stdlib mutflow was built with (2.4.20), so a project on Kotlin 2.4.0 or 2.4.10 got its stdlib bumped, production runtime classpath included, since `mutflow-annotations` is an `implementation` dependency. They now require 2.4.0, and the project's own Kotlin version decides. Verified with consumers on Kotlin 2.4.0 and 2.4.10.
