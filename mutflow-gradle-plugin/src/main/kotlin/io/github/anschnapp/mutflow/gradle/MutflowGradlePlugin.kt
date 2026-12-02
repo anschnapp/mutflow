@@ -70,6 +70,20 @@ abstract class MutflowExtension {
 
     /** Whether the ACCUMULATE report task fails the build on surviving mutations. */
     abstract val failOnSurvivors: Property<Boolean>
+
+    /**
+     * Kotlin Multiplatform only: whether the plugin adds `mutflow-annotations`
+     * to `commonMain` and `mutflow-runtime` to `commonTest` (default true).
+     * Common dependencies reach every target, including targets mutflow
+     * publishes no artifacts for, and `commonMain`'s ends up in a published
+     * library's metadata. When false, the plugin adds `mutflow-runtime` only
+     * to the test source sets of the `jvm()` target and of the native targets
+     * mutflow publishes, and wires mutation testing only into those targets;
+     * the others build as if the plugin were absent. Production code then has
+     * no mutflow dependency, so name the classes to mutate with [targets]
+     * instead of `@MutationTarget`.
+     */
+    abstract val commonDependencies: Property<Boolean>
 }
 
 /**
@@ -122,6 +136,7 @@ class MutflowGradlePlugin : Plugin<Project>, KotlinCompilerPluginSupportPlugin {
         extension.testBudgetSlackMs.convention(1_000L)
         extension.testBudgetGraceMs.convention(10_000L)
         extension.failOnSurvivors.convention(true)
+        extension.commonDependencies.convention(true)
 
         target.plugins.withId("org.jetbrains.kotlin.multiplatform") {
             debug("  kotlin.multiplatform plugin detected, configuring native mutation testing...")
@@ -290,7 +305,10 @@ class MutflowGradlePlugin : Plugin<Project>, KotlinCompilerPluginSupportPlugin {
         val project = kotlinCompilation.target.project
         val extension = project.extensions.findByType(MutflowExtension::class.java)
         val enabled = extension?.enabled?.get() ?: true
-        val isApplicable = enabled &&
+        // A mutated compilation of a target the plugin leaves unwired has no
+        // mutflow-core to call, so it compiles uninstrumented.
+        val wired = extension == null || MutflowKmpSupport.isWired(kotlinCompilation.target, extension).get()
+        val isApplicable = enabled && wired &&
             (kotlinCompilation.name == MUTATED_MAIN || isAnnotatableTestCompilation(kotlinCompilation))
         debug("isApplicable(compilation='${kotlinCompilation.name}', enabled=$enabled) -> $isApplicable")
         return isApplicable
