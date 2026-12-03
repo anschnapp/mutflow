@@ -1,6 +1,8 @@
 package io.github.anschnapp.mutflow.gradle
 
+import io.github.anschnapp.mutflow.AbortContent
 import io.github.anschnapp.mutflow.MutationStatus
+import io.github.anschnapp.mutflow.MutflowFiles
 import io.github.anschnapp.mutflow.SessionResultsContent
 
 /**
@@ -167,6 +169,23 @@ internal object ResultsMerge {
             results.survivors.joinToString("\n") { "  - ${it.displayName}" } +
             "\nAdd tests that catch them, or set mutflow { failOnSurvivors = false } to report only."
     }
+
+    /**
+     * The build failure for test classes whose JVM exited on an abandoned test (see
+     * [MutflowFiles.buildAbortJson]). Those classes wrote no results file, so their
+     * mutations are missing from the merge; with `--continue` or `ignoreFailures`
+     * the report would otherwise run without them and say nothing.
+     */
+    fun buildAbortMessage(aborts: List<AbortContent>): String =
+        "mutflow: ${aborts.size} test class(es) exited on a test that did not return after its budget " +
+            "and grace period; their mutations are missing from the report:\n" +
+            aborts.sortedBy { it.testClass }.joinToString("\n") { abort ->
+                "  - ${abort.testClass}: test '${abort.testId}'" +
+                    (abort.mutation?.let { " with mutation $it active" } ?: "") +
+                    " (budget ${abort.limitMs} ms, grace ${abort.graceMs} ms)"
+            } +
+            "\nAdd // mutflow:ignore on the affected line, or raise MUTFLOW_TEST_BUDGET_GRACE_MS if the test " +
+            "only needed longer to notice the interrupt. Details in <TestClass>${MutflowFiles.ABORT_FILE_SUFFIX}."
 
     private fun score(killed: Int, survived: Int): String =
         if (killed + survived == 0) "n/a" else "${killed * 100 / (killed + survived)}%"

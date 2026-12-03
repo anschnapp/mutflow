@@ -188,8 +188,14 @@ class TestBudgetTest {
 
             val message = session.abandonOneTest()
 
-            val file = File(resultsDirectory, "budget.AbandonedTest${MutFlowSession.ABORT_FILE_SUFFIX}")
-            assertEquals(message + "\n", file.readText())
+            val file = File(resultsDirectory, "budget.AbandonedTest${MutflowFiles.ABORT_FILE_SUFFIX}")
+            val abort = MutflowFiles.parseAbortJson(file.readText())
+            assertEquals("budget.AbandonedTest", abort.testClass)
+            assertEquals("ignores", abort.testId)
+            assertTrue(abort.mutation != null && "with mutation ${abort.mutation} active" in message, message)
+            assertTrue(abort.limitMs >= 110 && "its ${abort.limitMs} ms budget" in message, message)
+            assertEquals(300L, abort.graceMs)
+            assertEquals(message, abort.message)
         } finally {
             dir.deleteRecursively()
         }
