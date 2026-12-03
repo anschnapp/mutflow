@@ -1,6 +1,9 @@
 # Changelog
 
 ## [Unreleased]
+### Fixed
+- The `[mutflow] ABORT:` diagnostic of an abandoned test could be missing from the build output. It was printed to `System.out` right before the JVM exits, and a Gradle test worker forwards that output asynchronously, so the exit could drop it. On the JVM it is now also written synchronously to the process's own stderr, which Gradle drains before it reports the worker's exit; it shows up even without `showStandardStreams`. (#42)
+
 ### Added
 - In `ACCUMULATE` mode, an abandoned test also leaves its `[mutflow] ABORT` diagnostic in the results directory as `<TestClass>.abort.txt` (`MUTFLOW_RESULTS_DIR`, else `build/mutflow/results`). The test JVM exits before the class writes its results file, so a tool reading the directory had nothing that said which test and mutation stopped the run. Written best effort before the exit; `mutflowAccumulateReport` reads only `.json` and ignores it. (#42)
 

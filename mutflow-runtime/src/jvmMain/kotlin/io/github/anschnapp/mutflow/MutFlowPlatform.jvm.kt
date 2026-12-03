@@ -1,5 +1,7 @@
 package io.github.anschnapp.mutflow
 
+import java.io.FileDescriptor
+import java.io.FileOutputStream
 import java.util.UUID
 import java.util.concurrent.ConcurrentHashMap
 import java.util.concurrent.Executors
@@ -110,6 +112,21 @@ private class JvmTestInterrupt(
         pending?.cancel(false)
         if (fired && Thread.currentThread() === target) Thread.interrupted()
         fired
+    }
+}
+
+// A Gradle test worker replaces System.out and System.err with streams that
+// forward output to the build asynchronously, so the exit that follows can
+// drop the line. The process's own stderr is written synchronously, and Gradle
+// drains it before it reports the worker's exit. The println keeps the line in
+// test reports; the stream is not closed, as that would close file descriptor 2.
+internal actual fun printAbortDiagnostic(message: String) {
+    println(message)
+    System.out.flush()
+    runCatching {
+        val stderr = FileOutputStream(FileDescriptor.err)
+        stderr.write("$message\n".toByteArray())
+        stderr.flush()
     }
 }
 

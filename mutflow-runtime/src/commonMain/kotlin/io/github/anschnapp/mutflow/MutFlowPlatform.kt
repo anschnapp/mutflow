@@ -99,6 +99,12 @@ internal expect fun scheduleInterrupt(
 ): TestInterrupt
 
 /**
+ * Prints the diagnostic for a test that has to end the process, so that it
+ * still reaches the build output when [terminateProcess] follows at once.
+ */
+internal expect fun printAbortDiagnostic(message: String)
+
+/**
  * Ends the process with [status]. `kotlin.system.exitProcess` exists on the
  * JVM and on Native but not in the common stdlib, hence the indirection.
  */
