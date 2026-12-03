@@ -1,11 +1,20 @@
 # Changelog
 
 ## [Unreleased]
+### Added
+- In `ACCUMULATE` mode, an abandoned test leaves `<TestClass>.abort.json` in the results directory (`MUTFLOW_RESULTS_DIR`, else `build/mutflow/results`). The test JVM exits before the class writes its results file, so a tool reading the directory had nothing that said which test and mutation stopped the run. The file uses the `MutflowFiles` JSON format (`buildAbortJson` / `parseAbortJson`) with `testClass`, `testId`, `mutation` (null if none was active), `limitMs`, `graceMs` and the `message`; it is written best effort before the exit. `mutflowAccumulateReport` leaves it out of the merge and fails listing every abort, regardless of `failOnSurvivors`, so a run with `--continue` or `ignoreFailures` no longer reports as if the aborted class did not exist. (#42)
+
+## [1.8.0]
+### Changed
+- Requires Kotlin 2.5. mutflow is built with Kotlin 2.5.0 and its artifacts require `kotlin-stdlib` 2.5.0; any 2.5.x patch release works. mutflow 1.7.1 is the last release for Kotlin 2.4.x.
+- The Gradle plugin stops the build when the project's Kotlin minor version differs from the one mutflow is built for. A compiler plugin only runs on the Kotlin minor it was built against, and a mismatch failed deep inside compilation with an error that did not name the cause, or ran unsupported. The error names the Kotlin version mutflow needs and, for the previous minor, the last mutflow release that supports it.
+- Dependency updates: Kotlin 2.4.21 → 2.5.0, Gradle 9.8.2 → 9.9.3.
+
 ### Fixed
 - The `[mutflow] ABORT:` diagnostic of an abandoned test could be missing from the build output. It was printed to `System.out` right before the JVM exits, and a Gradle test worker forwards that output asynchronously, so the exit could drop it. On the JVM it is now also written synchronously to the process's own stderr, which Gradle drains before it reports the worker's exit; it shows up even without `showStandardStreams`. (#42)
 
-### Added
-- In `ACCUMULATE` mode, an abandoned test leaves `<TestClass>.abort.json` in the results directory (`MUTFLOW_RESULTS_DIR`, else `build/mutflow/results`). The test JVM exits before the class writes its results file, so a tool reading the directory had nothing that said which test and mutation stopped the run. The file uses the `MutflowFiles` JSON format (`buildAbortJson` / `parseAbortJson`) with `testClass`, `testId`, `mutation` (null if none was active), `limitMs`, `graceMs` and the `message`; it is written best effort before the exit. `mutflowAccumulateReport` leaves it out of the merge and fails listing every abort, regardless of `failOnSurvivors`, so a run with `--continue` or `ignoreFailures` no longer reports as if the aborted class did not exist. (#42)
+### Contributors
+Thanks to @trancee for tracking the missing ABORT diagnostic down to Gradle's asynchronous output forwarding, and for the fix with a test that reproduces it in a child JVM (#49).
 
 ## [1.7.1]
 ### Fixed

@@ -87,7 +87,7 @@ Add the mutflow Gradle plugin to your `build.gradle.kts`:
 
 ```kotlin
 plugins {
-    kotlin("jvm") version "2.4.21"
+    kotlin("jvm") version "2.5.0"
     id("io.github.anschnapp.mutflow") version "<latest-version>"
 }
 ```
@@ -96,20 +96,22 @@ plugins {
 
 mutflow tracks the newest Kotlin release and updates frequently. Because compiler
 plugins are tightly coupled to the compiler's internal APIs, each mutflow release
-requires the Kotlin minor version it was built against - it will not work with
-older Kotlin minor versions in your project. Any patch release of that minor works
-(1.7.1+ is tested on 2.4.0, 2.4.10 and 2.4.21), and mutflow does not raise your
-`kotlin-stdlib`: its artifacts only require the first patch release of the minor
-(2.4.0), so your own Kotlin version decides. If you are on an older Kotlin, use the
-matching older mutflow release:
+requires the Kotlin minor version it was built against. Any patch release of that
+minor works, and mutflow does not raise your `kotlin-stdlib`: its artifacts only
+require the first patch release of the minor (2.5.0 for 1.8.0+), so your own Kotlin
+version decides. If you are on an older Kotlin, use the matching older mutflow release:
 
 | mutflow | Kotlin |
 |---------|--------|
-| 1.0.2+ | 2.4.x |
+| 1.8.0+ | 2.5.x |
+| 1.0.2 - 1.7.1 | 2.4.x |
 | up to 1.0.1 | 2.2.x - 2.3.x |
 
-A mismatch typically fails with an obscure compiler error (e.g. `NoClassDefFoundError`
-during compilation) - if you see that, check your Kotlin version first.
+Since 1.8.0 the Gradle plugin checks this and stops the build on a mismatch, naming
+the Kotlin version it needs and the last mutflow release for the previous Kotlin
+minor. Older releases fail with an obscure compiler error instead (e.g.
+`NoClassDefFoundError` during compilation) - if you see that, check your Kotlin
+version first.
 
 Once available, the plugin automatically:
 - Adds `mutflow-core` to your implementation dependencies (for `@MutationTarget` annotation)
@@ -622,7 +624,7 @@ Apply the same plugin in a KMP project:
 
 ```kotlin
 plugins {
-    kotlin("multiplatform") version "2.4.21"
+    kotlin("multiplatform") version "2.5.0"
     id("io.github.anschnapp.mutflow") version "<latest-version>"
 }
 

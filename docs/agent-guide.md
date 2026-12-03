@@ -17,7 +17,7 @@ manually; the plugin adds them.
 ```kotlin
 // build.gradle.kts
 plugins {
-    kotlin("jvm") version "2.4.21"
+    kotlin("jvm") version "2.5.0"
     id("io.github.anschnapp.mutflow") version "<latest-version>"
 }
 ```
@@ -25,15 +25,18 @@ plugins {
 ## Pick the mutflow version that matches your Kotlin version
 
 Compiler plugins are bound to the compiler's internal APIs. Each mutflow release requires
-the Kotlin version it was built against and will not work with older Kotlin versions.
+the Kotlin minor version it was built against; any patch release of that minor works.
 
-| mutflow     | Kotlin        |
-|-------------|---------------|
-| 1.0.2+      | 2.4.x         |
-| up to 1.0.1 | 2.2.x - 2.3.x |
+| mutflow       | Kotlin        |
+|---------------|---------------|
+| 1.8.0+        | 2.5.x         |
+| 1.0.2 - 1.7.1 | 2.4.x         |
+| up to 1.0.1   | 2.2.x - 2.3.x |
 
-A mismatch usually shows up as an obscure compiler failure such as `NoClassDefFoundError`
-during compilation. Check the Kotlin version first when that happens.
+Since 1.8.0 the Gradle plugin stops the build on a mismatch with a "Kotlin version
+mismatch" error that names the required Kotlin version. Older releases fail with an
+obscure compiler error such as `NoClassDefFoundError` during compilation; check the
+Kotlin version first when that happens.
 
 ## Choose what gets mutated
 
