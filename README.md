@@ -87,7 +87,7 @@ Add the mutflow Gradle plugin to your `build.gradle.kts`:
 
 ```kotlin
 plugins {
-    kotlin("jvm") version "2.4.21"
+    kotlin("jvm") version "2.5.0"
     id("io.github.anschnapp.mutflow") version "<latest-version>"
 }
 ```
@@ -96,20 +96,22 @@ plugins {
 
 mutflow tracks the newest Kotlin release and updates frequently. Because compiler
 plugins are tightly coupled to the compiler's internal APIs, each mutflow release
-requires the Kotlin minor version it was built against - it will not work with
-older Kotlin minor versions in your project. Any patch release of that minor works
-(1.7.1+ is tested on 2.4.0, 2.4.10 and 2.4.21), and mutflow does not raise your
-`kotlin-stdlib`: its artifacts only require the first patch release of the minor
-(2.4.0), so your own Kotlin version decides. If you are on an older Kotlin, use the
-matching older mutflow release:
+requires the Kotlin minor version it was built against. Any patch release of that
+minor works, and mutflow does not raise your `kotlin-stdlib`: its artifacts only
+require the first patch release of the minor (2.5.0 for 1.8.0+), so your own Kotlin
+version decides. If you are on an older Kotlin, use the matching older mutflow release:
 
 | mutflow | Kotlin |
 |---------|--------|
-| 1.0.2+ | 2.4.x |
+| 1.8.0+ | 2.5.x |
+| 1.0.2 - 1.7.1 | 2.4.x |
 | up to 1.0.1 | 2.2.x - 2.3.x |
 
-A mismatch typically fails with an obscure compiler error (e.g. `NoClassDefFoundError`
-during compilation) - if you see that, check your Kotlin version first.
+Since 1.8.0 the Gradle plugin checks this and stops the build on a mismatch, naming
+the Kotlin version it needs and the last mutflow release for the previous Kotlin
+minor. Older releases fail with an obscure compiler error instead (e.g.
+`NoClassDefFoundError` during compilation) - if you see that, check your Kotlin
+version first.
 
 Once available, the plugin automatically:
 - Adds `mutflow-core` to your implementation dependencies (for `@MutationTarget` annotation)
@@ -353,7 +355,7 @@ budget = baseline duration × testBudgetFactor + testBudgetSlackMs     (default:
 - A test that exceeds its budget is **interrupted** and fails with `MutationTimedOutException`, like a loop timeout; the mutation shows as `⏱` in the summary.
 - A loop in mutated code is stopped at the budget too: a tight loop never looks at the interrupt, so running out of budget also trips the loop check, and the loop fails on its next iteration.
 - The budget is relative on purpose: a fixed limit is too tight for slow suites or too loose to be useful, while three times what the same test took a moment ago in the same JVM is both.
-- If the interrupted test still has not returned after `testBudgetGraceMs` (default 10 s), the run is **abandoned**: the test JVM exits with a diagnostic naming the test and the mutation. A thread that ignores interruption cannot be stopped, and it holds the lock every later mutation run needs, so the alternative is a build that hangs until CI kills it.
+- If the interrupted test still has not returned after `testBudgetGraceMs` (default 10 s), the run is **abandoned**: the test JVM exits with a diagnostic naming the test and the mutation. The diagnostic starts with `[mutflow] ABORT:` and is written to the process's stderr as well as stdout, so it appears in the build output even when the test's captured output is lost with the JVM. A thread that ignores interruption cannot be stopped, and it holds the lock every later mutation run needs, so the alternative is a build that hangs until CI kills it.
 - The baseline run has no budget: it is the reference, and a slow test there is not caused by a mutation. A test the baseline never ran has no budget either, as there is nothing to scale.
 
 ```kotlin
@@ -639,7 +641,7 @@ Apply the same plugin in a KMP project:
 
 ```kotlin
 plugins {
-    kotlin("multiplatform") version "2.4.21"
+    kotlin("multiplatform") version "2.5.0"
     id("io.github.anschnapp.mutflow") version "<latest-version>"
 }
 

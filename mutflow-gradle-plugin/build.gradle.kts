@@ -30,7 +30,17 @@ sourceSets {
 val generateVersionFile by tasks.registering {
     val outputDir = generatedSrcDir
     val projectVersion = project.version.toString()
+    // The Kotlin line (major.minor) mutflow is built against; the compiler
+    // plugin only works with consumers on that same line.
+    val kotlinLine = project.property("kotlinVersion").toString().split(".").take(2).joinToString(".")
 
+    val previousKotlinLine = project.property("previousKotlinLine").toString()
+    val previousKotlinLineLastMutflow = project.property("previousKotlinLineLastMutflow").toString()
+
+    inputs.property("projectVersion", projectVersion)
+    inputs.property("kotlinLine", kotlinLine)
+    inputs.property("previousKotlinLine", previousKotlinLine)
+    inputs.property("previousKotlinLineLastMutflow", previousKotlinLineLastMutflow)
     outputs.dir(outputDir)
 
     doLast {
@@ -40,6 +50,9 @@ val generateVersionFile by tasks.registering {
             package io.github.anschnapp.mutflow.gradle
 
             internal const val MUTFLOW_VERSION = "$projectVersion"
+            internal const val REQUIRED_KOTLIN_LINE = "$kotlinLine"
+            internal const val PREVIOUS_KOTLIN_LINE = "$previousKotlinLine"
+            internal const val PREVIOUS_KOTLIN_LINE_LAST_MUTFLOW = "$previousKotlinLineLastMutflow"
         """.trimIndent())
     }
 }
