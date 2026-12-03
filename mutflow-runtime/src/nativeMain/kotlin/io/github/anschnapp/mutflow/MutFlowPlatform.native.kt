@@ -117,4 +117,7 @@ internal actual fun writeResultsFile(directory: String, fileName: String, conten
     error("[mutflow] ACCUMULATE results files are not supported on native targets")
 }
 
+// The orchestrator reads the test binary's stdout itself, and exit() flushes it.
+internal actual fun printAbortDiagnostic(message: String) = println(message)
+
 internal actual fun terminateProcess(status: Int): Nothing = kotlin.system.exitProcess(status)

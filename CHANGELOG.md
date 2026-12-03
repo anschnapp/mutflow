@@ -4,6 +4,18 @@
 ### Added
 - `MutFlow.coUnderTest {}`, the suspending counterpart of `underTest {}`. In a coroutine test the action is usually a suspend call inside kotlinx-coroutines-test `runTest { }`, which `underTest {}` cannot take, so tests wrapped the whole `runTest` and had their Arrange step mutated too. `coUnderTest` wraps only the action, may suspend and resume on other threads, and shares one lock with `underTest`. On the JVM the registry lock is now a one-permit semaphore instead of a monitor, so a suspended block can release it from the thread it resumed on; a nested session on the same thread still fails with "Session already active". No new module and no kotlinx-coroutines dependency. (#48)
 
+## [1.8.0]
+### Changed
+- Requires Kotlin 2.5. mutflow is built with Kotlin 2.5.0 and its artifacts require `kotlin-stdlib` 2.5.0; any 2.5.x patch release works. mutflow 1.7.1 is the last release for Kotlin 2.4.x.
+- The Gradle plugin stops the build when the project's Kotlin minor version differs from the one mutflow is built for. A compiler plugin only runs on the Kotlin minor it was built against, and a mismatch failed deep inside compilation with an error that did not name the cause, or ran unsupported. The error names the Kotlin version mutflow needs and, for the previous minor, the last mutflow release that supports it.
+- Dependency updates: Kotlin 2.4.21 → 2.5.0, Gradle 9.8.2 → 9.9.3.
+
+### Fixed
+- The `[mutflow] ABORT:` diagnostic of an abandoned test could be missing from the build output. It was printed to `System.out` right before the JVM exits, and a Gradle test worker forwards that output asynchronously, so the exit could drop it. On the JVM it is now also written synchronously to the process's own stderr, which Gradle drains before it reports the worker's exit; it shows up even without `showStandardStreams`. (#42)
+
+### Contributors
+Thanks to @trancee for tracking the missing ABORT diagnostic down to Gradle's asynchronous output forwarding, and for the fix with a test that reproduces it in a child JVM (#49).
+
 ## [1.7.1]
 ### Fixed
 - mutflow no longer raises a consumer's `kotlin-stdlib`. The published artifacts required the stdlib mutflow was built with (2.4.20), so a project on Kotlin 2.4.0 or 2.4.10 got its stdlib bumped, production runtime classpath included, since `mutflow-annotations` is an `implementation` dependency. They now require 2.4.0, and the project's own Kotlin version decides. Verified with consumers on Kotlin 2.4.0 and 2.4.10.

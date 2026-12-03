@@ -359,7 +359,7 @@ class MutFlowSession internal constructor(
     // grace period. Replaceable for tests; the default ends the JVM, as
     // nothing else can free a thread that ignores interruption.
     internal var onTestAbandoned: (message: String) -> Unit = { message ->
-        println(message)
+        printAbortDiagnostic(message)
         terminateProcess(1)
     }
 
