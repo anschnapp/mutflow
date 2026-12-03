@@ -124,11 +124,13 @@ class MutflowGradlePlugin : Plugin<Project>, KotlinCompilerPluginSupportPlugin {
         extension.failOnSurvivors.convention(true)
 
         target.plugins.withId("org.jetbrains.kotlin.multiplatform") {
+            KotlinVersionCheck.check(target)
             debug("  kotlin.multiplatform plugin detected, configuring native mutation testing...")
             MutflowKmpSupport.configure(target, extension)
         }
 
         target.plugins.withId("org.jetbrains.kotlin.jvm") {
+            KotlinVersionCheck.check(target)
             debug("  kotlin.jvm plugin detected, configuring...")
             target.afterEvaluate {
                 if (extension.enabled.get()) {
