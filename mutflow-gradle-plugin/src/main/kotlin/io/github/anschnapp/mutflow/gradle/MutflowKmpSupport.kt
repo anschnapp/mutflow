@@ -1,9 +1,12 @@
 package io.github.anschnapp.mutflow.gradle
 
 import org.gradle.api.Project
+import org.gradle.api.provider.Provider
 import org.gradle.api.tasks.TaskProvider
 import org.gradle.api.tasks.testing.Test
 import org.jetbrains.kotlin.gradle.dsl.KotlinMultiplatformExtension
+import org.jetbrains.kotlin.gradle.plugin.KotlinPlatformType
+import org.jetbrains.kotlin.gradle.plugin.KotlinTarget
 import org.jetbrains.kotlin.gradle.plugin.getKotlinPluginVersion
 import org.jetbrains.kotlin.gradle.targets.jvm.KotlinJvmTarget
 import org.jetbrains.kotlin.gradle.plugin.mpp.KotlinNativeTarget
@@ -43,19 +46,112 @@ internal object MutflowKmpSupport {
     const val MUTATED_TEST = "mutatedTest"
     const val MUTATED_BINARY_PREFIX = "mutated"
 
+    /**
+     * Kotlin/Native targets mutflow publishes artifacts for, as konan target
+     * names. Must match the target list in mutflow-core's build file.
+     */
+    internal val PUBLISHED_NATIVE_TARGETS = setOf("linux_x64", "mingw_x64")
+
+    /**
+     * Adds a mutflow artifact to [configuration] once [condition] is known to
+     * hold. Lazy because the plugin wires the project when it is applied,
+     * before the build script's mutflow { commonDependencies = false } is set.
+     */
+    private fun addMutflowDependencyWhen(
+        project: Project,
+        configuration: String,
+        artifact: String,
+        condition: Provider<Boolean>
+    ) {
+        project.configurations.named(configuration) { config ->
+            config.dependencies.addLater(
+                condition.flatMap { add ->
+                    project.provider {
+                        if (add) project.dependencies.create("${MutflowGradlePlugin.GROUP_ID}:$artifact:$MUTFLOW_VERSION") else null
+                    }
+                }
+            )
+        }
+    }
+
+    /** Whether mutflow publishes artifacts the [target] can resolve. */
+    internal fun hasPublishedArtifacts(target: KotlinTarget): Boolean =
+        when (target.platformType) {
+            KotlinPlatformType.common, KotlinPlatformType.jvm, KotlinPlatformType.androidJvm -> true
+            KotlinPlatformType.native ->
+                (target as KotlinNativeTarget).konanTarget.name in PUBLISHED_NATIVE_TARGETS
+            else -> false
+        }
+
+    /**
+     * Whether the plugin wires mutation testing into [target]. With the common
+     * dependencies on it wires every target, as it always has (a target
+     * published locally with -Pmutflow.extraNativeTargets relies on that).
+     * With them off it leaves out targets mutflow publishes nothing for, so
+     * that they keep resolving and compiling.
+     */
+    internal fun isWired(target: KotlinTarget, extension: MutflowExtension): Provider<Boolean> =
+        extension.commonDependencies.map { common -> common || hasPublishedArtifacts(target) }
+
+    /**
+     * Common dependencies make every target resolve mutflow, and a target
+     * mutflow publishes nothing for fails with a generic variant resolution
+     * error only when it is compiled. Name the cause up front instead. A
+     * warning, not an error: tasks for the supported targets keep working,
+     * and a target published locally with -Pmutflow.extraNativeTargets does
+     * resolve.
+     */
+    private fun warnAboutUnpublishedTargets(
+        project: Project,
+        extension: MutflowExtension,
+        kotlin: KotlinMultiplatformExtension
+    ) {
+        if (!extension.commonDependencies.get()) return
+        val unpublished = unpublishedTargets(kotlin)
+        if (unpublished.isEmpty()) return
+        project.logger.warn(
+            "[mutflow] mutflow publishes no artifacts for the target(s) ${unpublished.joinToString()}, " +
+                "but adds mutflow-annotations to commonMain and mutflow-runtime to commonTest, so compiling " +
+                "them fails to resolve mutflow. Set `mutflow { commonDependencies = false }` to wire mutflow " +
+                "only into the test source sets of supported targets (jvm, linuxX64, mingwX64), and name the " +
+                "classes to mutate with `targets`. Ignore this if you published these targets locally with " +
+                "-Pmutflow.extraNativeTargets."
+        )
+    }
+
+    internal fun unpublishedTargets(kotlin: KotlinMultiplatformExtension): List<String> =
+        kotlin.targets.filter { !hasPublishedArtifacts(it) }.map { it.name }
+
     fun configure(project: Project, extension: MutflowExtension) {
         val kotlin = project.extensions.getByType(KotlinMultiplatformExtension::class.java)
 
         // The user-facing dependencies mirror the JVM path: production code
         // needs the annotations, test code needs the underTest API. Both are
         // multiplatform artifacts, so declaring them on the common source
-        // sets covers every target (including a jvm() target, where they are
-        // harmless without the JVM wiring).
-        kotlin.sourceSets.getByName("commonMain").dependencies {
-            implementation("${MutflowGradlePlugin.GROUP_ID}:mutflow-annotations:$MUTFLOW_VERSION")
-        }
-        kotlin.sourceSets.getByName("commonTest").dependencies {
-            implementation("${MutflowGradlePlugin.GROUP_ID}:mutflow-runtime:$MUTFLOW_VERSION")
+        // sets covers every target mutflow publishes (including a jvm()
+        // target, where they are harmless without the JVM wiring). They are
+        // added lazily because this runs when the plugin is applied, before
+        // the build script's mutflow { commonDependencies = false } is set.
+        val common = extension.commonDependencies
+        addMutflowDependencyWhen(project, kotlin.sourceSets.getByName("commonMain").implementationConfigurationName, "mutflow-annotations", common)
+        addMutflowDependencyWhen(project, kotlin.sourceSets.getByName("commonTest").implementationConfigurationName, "mutflow-runtime", common)
+        project.afterEvaluate { warnAboutUnpublishedTargets(project, extension, kotlin) }
+
+        // With the common dependencies off, the underTest API goes to the test
+        // source set of each jvm() and published native target instead.
+        // Production code gets no mutflow dependency: targets are named with
+        // the targets patterns rather than @MutationTarget.
+        kotlin.targets.all { target ->
+            if (target !is KotlinJvmTarget && target !is KotlinNativeTarget) return@all
+            if (!hasPublishedArtifacts(target)) return@all
+            target.compilations.matching { it.name == "test" }.all { test ->
+                addMutflowDependencyWhen(
+                    project,
+                    test.defaultSourceSet.implementationConfigurationName,
+                    "mutflow-runtime",
+                    common.map { !it }
+                )
+            }
         }
 
         // The gradle property gate is read eagerly on purpose: the mutated
@@ -256,9 +352,12 @@ internal object MutflowKmpSupport {
             // The instrumented code calls MutationRegistry.check(), so the
             // mutated compilation (and only it) needs mutflow-core. The
             // clean main compilation never sees it.
-            compilation.defaultSourceSet.dependencies {
-                implementation("${MutflowGradlePlugin.GROUP_ID}:mutflow-core:$MUTFLOW_VERSION")
-            }
+            addMutflowDependencyWhen(
+                project,
+                compilation.defaultSourceSet.implementationConfigurationName,
+                "mutflow-core",
+                isWired(target, extension)
+            )
         }
 
         // Second compilation of the test sources, resolving against the
@@ -295,8 +394,11 @@ internal object MutflowKmpSupport {
                 task.timeoutMs.set(extension.timeoutMs)
                 task.verificationMode.set(extension.verificationMode)
                 task.onlyIf("mutflow is disabled") { extension.enabled.get() }
+                task.onlyIf("mutflow publishes no artifacts for this target") { isWired(target, extension).get() }
             }
-            umbrella.configure { it.dependsOn(orchestrator) }
+            umbrella.configure { umbrellaTask ->
+                umbrellaTask.dependsOn(isWired(target, extension).map { if (it) listOf(orchestrator) else emptyList() })
+            }
         }
     }
 }
