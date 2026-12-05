@@ -451,6 +451,26 @@ if (retryCount > MAX_RETRIES) { ... }
 
 **Why not a function call or annotation?** A function call like `ignoreMutationsForNextLine()` would leave a no-op call in production bytecode (the compiler plugin only runs during test compilation in the dual-build setup). Annotations cannot target individual expressions/lines in Kotlin. Comments are zero-cost and familiar from tools like SonarQube and PMD.
 
+#### Build-Configuration Suppression
+
+Comments require editing the source. For code that cannot or should not carry markers (shared `commonMain` code, generated sources, triage decisions kept with the build), the Gradle DSL accepts `ignore` and `falsePositive` entries:
+
+```kotlin
+mutflow {
+    ignore.add("Logger.kt:42")                       // every mutation on that line
+    falsePositive.add("(Calculator.kt:94) 0 → 1")    // one variant, as reported by mutflow
+}
+```
+
+**How it works:**
+1. The Gradle plugin passes the entries to the compiler plugin of mutating compilations only
+2. `SuppressionEntries` parses each entry as a line (`File.kt:line`) or a display name (starting with `(`, optional ` #n` occurrence suffix)
+3. In `collectPoints`, a line entry drops the point before occurrence counting (same as a comment); a display-name entry removes the matching variant and drops the point once no variant remains
+4. Display names are built with the same format as the runtime's `getDisplayName`, so occurrence numbering stays stable
+5. After the transform, entries that matched nothing in a file of the current compilation are reported as `w: [mutflow]` compiler warnings; entries for files outside the compilation are skipped so a shared list works across KMP targets
+
+Matching uses the file name only, like the reported source locations.
+
 ### 7. Target Filtering for Integration Tests
 
 In integration tests, `MutFlow.underTest {}` blocks often exercise multiple `@MutationTarget` classes, but you may only care about mutations in the class you're actually testing. Target filtering lets you scope which classes produce active mutations:
