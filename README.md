@@ -169,6 +169,8 @@ mutflow.enabled=false
 
 When disabled, your code still compiles normally (`@MutationTarget` and `@MutFlowTest` annotations are still available), but tests run without any mutations - the mutation summary will show 0 mutations discovered.
 
+In a Kotlin Multiplatform project the plugin still adds `mutflow-annotations` to `commonMain` and `mutflow-runtime` to `commonTest` when disabled, so that code naming them keeps compiling. To keep mutflow out of the common source sets, set `commonDependencies = false` (see [Targets mutflow does not publish](#targets-mutflow-does-not-publish)).
+
 ## Quick Start
 
 ```kotlin
@@ -668,6 +670,37 @@ that specific diagnostic):
 kotlin.suppressGradlePluginWarnings=KotlinSourceSetDependsOnDefaultCompilationSourceSet
 ```
 
+### Targets mutflow does not publish
+
+The plugin adds `mutflow-annotations` to `commonMain` and `mutflow-runtime` to
+`commonTest`. Common dependencies reach every target, so a project that also
+declares a target mutflow does not publish (`iosArm64()`, `js()`, ...) fails to
+resolve mutflow when that target compiles, and a published library carries
+`mutflow-annotations` in its metadata for every consumer. The plugin warns
+about such targets when the project is configured.
+
+Set `commonDependencies = false` to keep mutflow out of the common source sets:
+
+```kotlin
+kotlin {
+    jvm()
+    iosArm64()
+}
+
+mutflow {
+    commonDependencies = false
+    targets = listOf("com.example.core.**") // instead of @MutationTarget
+}
+```
+
+The plugin then adds `mutflow-runtime` to the test source sets of the `jvm()`
+target and of the native targets mutflow publishes (`jvmTest`, `linuxX64Test`,
+...), and wires mutation testing only into those targets. The other targets
+build as if the plugin were absent, and production code and the published
+library have no mutflow dependency. So the classes to mutate are named with
+[`targets`](#target-filtering-integration-tests), and tests calling
+`MutFlow.underTest` live in those test source sets instead of `commonTest`.
+
 ### Writing tests
 
 Tests are plain kotlin-test in `commonTest` with the same `underTest` API - no
@@ -719,6 +752,7 @@ mutflow {
     testBudgetFactor = 3        // per-test wall-clock budget, × baseline duration (jvm() target; 0 = off)
     testBudgetSlackMs = 1_000L  // fixed allowance on top
     testBudgetGraceMs = 10_000L // interrupted test still running this long: abandon the run
+    commonDependencies = true   // add mutflow to commonMain/commonTest (see Targets mutflow does not publish)
 }
 ```
 
@@ -758,6 +792,9 @@ and [example-native/](example-native/) for a working project.
   mutation testing tool for a target whose tests we have never executed is a
   promise we are not making yet. If you have a Mac, you can build them
   yourself today - see [Trying an unpublished target](#trying-an-unpublished-target).
+  A project that also has other targets keeps them building with
+  `commonDependencies = false` - see
+  [Targets mutflow does not publish](#targets-mutflow-does-not-publish).
 - **No traps and no random selection strategies on Native yet**; mutations
   run in the deterministic most-likely-to-survive order (fewest-touched
   first), so `maxMutationRuns` caps runs where they matter most.
