@@ -1,5 +1,10 @@
 package io.github.anschnapp.mutflow
 
+import kotlin.coroutines.Continuation
+import kotlin.coroutines.EmptyCoroutineContext
+import kotlin.coroutines.resume
+import kotlin.coroutines.startCoroutine
+import kotlin.coroutines.suspendCoroutine
 import kotlin.test.AfterTest
 import kotlin.test.BeforeTest
 import kotlin.test.Test
@@ -211,5 +216,52 @@ class ProcessRunTest {
         val write = resultWrites.single()
         assertTrue(write.timedOut)
         assertTrue(write.touched)
+    }
+
+    // ==================== coUnderTest ====================
+
+    @Test
+    fun coUnderTestDiscoversPointsReachedAfterSuspending() {
+        val run = processRun(ProcessRunMode.Discovery(discoveryFilePath = "discovery.json"))
+
+        val result = runSuspending {
+            run.coUnderTest {
+                checkPoint("p1")
+                suspendCoroutine<Unit> { it.resume(Unit) }
+                checkPoint("p2")
+                "done"
+            }
+        }
+
+        assertEquals("done", result)
+        assertEquals(listOf("p1", "p2"), discoveryWrites.single().second.map { it.pointId })
+        assertEquals(mapOf("p1" to 1, "p2" to 1), discoveryWrites.single().third)
+    }
+
+    @Test
+    fun coUnderTestKilledMutationRethrowsButStillWritesResultWithTouched() {
+        val run = processRun(mutationMode(pointId = "p1", variantIndex = 1))
+
+        assertFailsWith<AssertionError> {
+            runSuspending {
+                run.coUnderTest {
+                    suspendCoroutine<Unit> { it.resume(Unit) }
+                    assertEquals(1, checkPoint("p1"))
+                    throw AssertionError("test killed the mutant")
+                }
+            }
+        }
+
+        assertTrue(resultWrites.single().touched)
+        // The session must be closed, so a blocking block can follow.
+        run.underTest { checkPoint("p1") }
+        assertEquals(2, resultWrites.size)
+    }
+
+    // Runs a block that only suspends to resume right away, so it completes before returning.
+    private fun <T> runSuspending(block: suspend () -> T): T {
+        var outcome: Result<T>? = null
+        block.startCoroutine(Continuation(EmptyCoroutineContext) { outcome = it })
+        return (outcome ?: fail("block did not complete")).getOrThrow()
     }
 }

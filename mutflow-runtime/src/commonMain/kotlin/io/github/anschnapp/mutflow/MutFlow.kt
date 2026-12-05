@@ -159,6 +159,9 @@ object MutFlow {
      * This is the preferred API when using @MutFlowTest annotation.
      * The JUnit extension manages session lifecycle and run numbers automatically.
      *
+     * The block cannot suspend. For a suspending Act step, such as one inside
+     * kotlinx-coroutines-test `runTest { }`, use [coUnderTest].
+     *
      * @param block The code under test
      * @return The result of the block
      * @throws IllegalStateException if no session is active
@@ -170,13 +173,48 @@ object MutFlow {
         // on the JVM, so everything below is untouched there.
         currentProcessRun()?.let { return it.underTest(block) }
 
+        return activeSession().underTest(block)
+    }
+
+    /**
+     * Suspending counterpart of [underTest]: executes a block that suspends under
+     * mutation testing using the active session.
+     *
+     * Use it to put only the suspending Act step of a coroutine test under test,
+     * for example inside kotlinx-coroutines-test `runTest { }`, so that the Arrange
+     * code outside the block is not mutated:
+     *
+     * ```
+     * @Test
+     * fun connects() = runTest {
+     *     val client = Client(fakeTransport)          // not mutated
+     *     val state = MutFlow.coUnderTest { client.connect() }
+     *     assertEquals(State.Connected, state)
+     * }
+     * ```
+     *
+     * It shares one lock with [underTest], so only one session runs at a time
+     * across both. The block may switch threads (`withContext(Dispatchers.Default)`):
+     * mutation points are active from any thread while the session is open. Call it
+     * on the test thread, as the session is looked up from the calling thread on entry.
+     *
+     * @param block The suspending code under test
+     * @return The result of the block
+     * @throws IllegalStateException if no session is active
+     * @throws MutationsExhaustedException if all mutations have been tested
+     */
+    suspend fun <T> coUnderTest(block: suspend () -> T): T {
+        currentProcessRun()?.let { return it.coUnderTest(block) }
+
+        return activeSession().coUnderTest(block)
+    }
+
+    private fun activeSession(): MutFlowSession {
         val sessionId = threadToSession[currentThreadId()]
             ?: error("No active MutFlow session on this thread. Use @MutFlowTest annotation or call underTest(run, selection, shuffle) directly.")
 
-        val session = sessions[sessionId]
+        return sessions[sessionId]
             ?: error("Session not found: $sessionId")
-
-        return session.underTest(block)
     }
 
     /**

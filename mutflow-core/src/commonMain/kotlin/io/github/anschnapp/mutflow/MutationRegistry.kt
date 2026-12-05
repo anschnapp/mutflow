@@ -11,9 +11,10 @@ import kotlin.concurrent.Volatile
  * The compiler plugin injects calls to [check] at each mutation point.
  * The runtime controls sessions via [startSession] and [endSession].
  *
- * Thread safety: Use [withSession] to ensure mutual exclusion when multiple
- * test classes may run in parallel. The lock is held for the duration of the
- * block execution, so only one mutation session is active at a time.
+ * Thread safety: Use [withSession] (or [coWithSession] for suspending code) to
+ * ensure mutual exclusion when multiple test classes may run in parallel. The
+ * lock is held for the duration of the block execution, so only one mutation
+ * session is active at a time.
  */
 object MutationRegistry {
 
@@ -153,24 +154,60 @@ object MutationRegistry {
         onSessionEnd: (SessionResult) -> Unit = {},
         block: () -> T
     ): Pair<T, SessionResult> {
-        // withRegistryLock is a regular (non-inline) function on some targets, so a
-        // non-local `return` out of the lambda is not allowed. The lambda's last
-        // expression is the return value instead - same behavior as the previous
-        // `synchronized(lock) { ... return ... }` block.
-        return withRegistryLock {
+        val session = openSession(activeMutation, timeoutMs)
+        try {
+            val result = block()
+            return result to buildSessionResult(session)
+        } finally {
+            closeSession(session, onSessionEnd)
+        }
+    }
+
+    /**
+     * Suspending counterpart of [withSession] for a block that suspends.
+     *
+     * Holds the same lock as [withSession], so blocking and suspending sessions
+     * exclude each other. The lock stays held across suspension points and is
+     * released even when the coroutine resumes on another thread. Mutation points
+     * are recorded from whichever thread reaches them while the session is active.
+     *
+     * Waiting for the lock blocks the calling thread, as [withSession] does.
+     */
+    suspend fun <T> coWithSession(
+        activeMutation: ActiveMutation? = null,
+        timeoutMs: Long = 0,
+        onSessionEnd: (SessionResult) -> Unit = {},
+        block: suspend () -> T
+    ): Pair<T, SessionResult> {
+        val session = openSession(activeMutation, timeoutMs)
+        try {
+            val result = block()
+            return result to buildSessionResult(session)
+        } finally {
+            closeSession(session, onSessionEnd)
+        }
+    }
+
+    private fun openSession(activeMutation: ActiveMutation?, timeoutMs: Long): Session {
+        acquireRegistryLock()
+        try {
             check(currentSession == null) { "Session already active" }
             val deadlineNanos = if (activeMutation != null && timeoutMs > 0) {
                 nanoTime() + timeoutMs * 1_000_000
             } else 0L
-            val session = Session(activeMutation, deadlineNanos = deadlineNanos)
-            currentSession = session
-            try {
-                val result = block()
-                result to buildSessionResult(session)
-            } finally {
-                currentSession = null
-                onSessionEnd(buildSessionResult(session))
-            }
+            return Session(activeMutation, deadlineNanos = deadlineNanos).also { currentSession = it }
+        } catch (e: Throwable) {
+            releaseRegistryLock()
+            throw e
+        }
+    }
+
+    private fun closeSession(session: Session, onSessionEnd: (SessionResult) -> Unit) {
+        try {
+            currentSession = null
+            onSessionEnd(buildSessionResult(session))
+        } finally {
+            releaseRegistryLock()
         }
     }
 

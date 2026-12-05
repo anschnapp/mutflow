@@ -1,5 +1,14 @@
 package io.github.anschnapp.mutflow
 
+import java.util.concurrent.CompletableFuture
+import java.util.concurrent.CountDownLatch
+import java.util.concurrent.TimeUnit
+import kotlin.concurrent.thread
+import kotlin.coroutines.Continuation
+import kotlin.coroutines.EmptyCoroutineContext
+import kotlin.coroutines.resume
+import kotlin.coroutines.startCoroutine
+import kotlin.coroutines.suspendCoroutine
 import kotlin.test.*
 
 class MutationRegistryTest {
@@ -187,5 +196,100 @@ class MutationRegistryTest {
         }
 
         assertFalse(MutationRegistry.hasActiveSession(), "Session must be cleared on the exceptional path")
+    }
+
+    @Test
+    fun `nested withSession on the same thread fails instead of waiting for itself`() {
+        MutationRegistry.withSession {
+            val error = assertFailsWith<IllegalStateException> { MutationRegistry.withSession { } }
+            assertEquals("Session already active", error.message)
+        }
+
+        MutationRegistry.withSession { check("point-a", 1) }
+    }
+
+    // ==================== coWithSession ====================
+
+    @Test
+    fun `coWithSession records points after resuming on another thread and releases the lock there`() {
+        val testThread = Thread.currentThread()
+        var resumedOn: Thread? = null
+        val suspended = CompletableFuture<Continuation<Unit>>()
+        val completed = CompletableFuture<Pair<String, SessionResult>>()
+        val suspendingTest: suspend () -> Pair<String, SessionResult> = {
+            MutationRegistry.coWithSession {
+                check("point-a", 1)
+                suspendCoroutine<Unit> { suspended.complete(it) }
+                resumedOn = Thread.currentThread()
+                check("point-b", 1)
+                "done"
+            }
+        }
+        suspendingTest.startCoroutine(Continuation(EmptyCoroutineContext) { outcome ->
+            outcome.fold(completed::complete, completed::completeExceptionally)
+        })
+
+        // Resumed only once the coroutine has suspended, so it cannot continue on this thread.
+        val continuation = suspended.get(5, TimeUnit.SECONDS)
+        thread { continuation.resume(Unit) }
+        val (result, sessionResult) = completed.get(5, TimeUnit.SECONDS)
+
+        assertNotSame(testThread, resumedOn, "the block must have resumed on another thread")
+        assertEquals("done", result)
+        assertEquals(listOf("point-a", "point-b"), sessionResult.discoveredPoints.map { it.pointId })
+        assertFalse(MutationRegistry.hasActiveSession())
+        MutationRegistry.withSession { check("point-c", 1) }
+    }
+
+    @Test
+    fun `coWithSession reports discovered points when the block throws`() {
+        val reported = mutableListOf<SessionResult>()
+
+        assertFailsWith<IllegalStateException> {
+            runSuspending {
+                MutationRegistry.coWithSession(onSessionEnd = { reported += it }) {
+                    check("point-a", 2)
+                    throw IllegalStateException("boom")
+                }
+            }
+        }
+
+        assertEquals(listOf("point-a"), reported.single().discoveredPoints.map { it.pointId })
+        assertFalse(MutationRegistry.hasActiveSession())
+    }
+
+    @Test
+    fun `a blocking session waits while a suspended session holds the lock`() {
+        val suspended = CompletableFuture<Continuation<Unit>>()
+        val coSession = CompletableFuture<Unit>()
+        val suspendingTest: suspend () -> Unit = {
+            MutationRegistry.coWithSession { suspendCoroutine<Unit> { suspended.complete(it) } }
+        }
+        suspendingTest.startCoroutine(Continuation(EmptyCoroutineContext) { coSession.complete(Unit) })
+        val continuation = suspended.get(5, TimeUnit.SECONDS)
+
+        val entered = CountDownLatch(1)
+        val blocking = thread { MutationRegistry.withSession { entered.countDown() } }
+
+        assertFalse(entered.await(200, TimeUnit.MILLISECONDS), "must not enter while the suspended session is open")
+        assertTrue(MutationRegistry.hasActiveSession())
+
+        thread { continuation.resume(Unit) }
+        coSession.get(5, TimeUnit.SECONDS)
+        assertTrue(entered.await(5, TimeUnit.SECONDS), "enters once the suspended session is released on another thread")
+        blocking.join(5_000)
+    }
+
+    /** Starts [block] on the calling thread and waits for it, wherever it resumes. */
+    private fun <T> runSuspending(block: suspend () -> T): T {
+        val result = CompletableFuture<T>()
+        block.startCoroutine(Continuation(EmptyCoroutineContext) { outcome ->
+            outcome.fold(result::complete, result::completeExceptionally)
+        })
+        return try {
+            result.get(5, TimeUnit.SECONDS)
+        } catch (e: java.util.concurrent.ExecutionException) {
+            throw e.cause ?: e
+        }
     }
 }

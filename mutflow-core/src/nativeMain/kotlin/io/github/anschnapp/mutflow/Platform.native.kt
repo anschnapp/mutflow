@@ -39,7 +39,10 @@ private val timeOrigin = TimeSource.Monotonic.markNow()
 internal actual fun nanoTime(): Long = timeOrigin.elapsedNow().inWholeNanoseconds
 
 // No lock needed: single-threaded test process, one session at a time.
-internal actual fun <T> withRegistryLock(block: () -> T): T = block()
+// A nested session still fails on the "Session already active" check.
+internal actual fun acquireRegistryLock() {}
+
+internal actual fun releaseRegistryLock() {}
 
 internal actual fun <E> threadSafeMutableListOf(): MutableList<E> = mutableListOf()
 

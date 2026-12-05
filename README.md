@@ -258,6 +258,27 @@ through `MutFlowRun.wrap`, `methodInvoker` through `MutFlowRun.budget` and `run`
 `MutFlowRun.run`; the sandbox must also be told not to load the `io.github.anschnapp.mutflow`
 package into its own class loader.
 
+### Suspending Code
+
+`MutFlow.underTest {}` takes a plain block, so a suspending action cannot go inside it. Use
+`MutFlow.coUnderTest {}` instead. It works with kotlinx-coroutines-test `runTest { }` and keeps
+the Arrange step outside the block unmutated:
+
+```kotlin
+@Test
+fun `connect reports Connected`() = runTest {
+    val client = Client(FakeTransport())                       // not mutated
+    val state = MutFlow.coUnderTest { client.connect() }       // suspends, may switch dispatchers
+    assertEquals(State.Connected, state)
+}
+```
+
+It shares the lock with `underTest`, so only one block of either kind runs at a time. Mutations
+are active on every thread while the block runs, including after `withContext(Dispatchers.Default)`.
+Call it from the test body (which runs on the test thread), not from a coroutine already moved to
+another dispatcher, as the session is looked up from the calling thread. mutflow itself needs no
+kotlinx-coroutines dependency.
+
 ### Example Output
 
 ```
@@ -696,6 +717,8 @@ class CalculatorTest {
     }
 }
 ```
+
+Suspending actions use [`MutFlow.coUnderTest {}`](#suspending-code) on every target.
 
 ### Running
 
