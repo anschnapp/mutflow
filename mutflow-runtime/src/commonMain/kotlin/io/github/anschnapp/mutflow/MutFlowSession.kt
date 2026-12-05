@@ -382,7 +382,9 @@ class MutFlowSession internal constructor(
         val mutationName = activeMutation?.let(::getDisplayName)
         val interrupt = if (limitMs > 0) {
             scheduleInterrupt(limitMs, testBudget.graceMs, onExpired = MutationRegistry::tripLoopGuard) {
-                onTestAbandoned(abandonedMessage(testId, mutationName, limitMs))
+                val message = abandonedMessage(testId, mutationName, limitMs)
+                writeAbortFile(testId, mutationName, limitMs, message)
+                onTestAbandoned(message)
             }
         } else {
             null
@@ -420,6 +422,24 @@ class MutFlowSession internal constructor(
             ". The thread cannot be stopped and holds the lock every later mutation run needs, " +
             "so the test JVM exits now. Add // mutflow:ignore on the affected line, or raise " +
             "MUTFLOW_TEST_BUDGET_GRACE_MS if the test only needed longer to notice the interrupt."
+
+    /**
+     * In [VerificationMode.ACCUMULATE], leaves an abort file next to the results files:
+     * `<resultsDirectory>/<testClassName>.abort.json` (format: [MutflowFiles.buildAbortJson]).
+     * The process exits right after, before this class writes its results file, so a tool
+     * reading the directory would otherwise find nothing that says which test and mutation
+     * stopped the run. Best effort: a failure to write must not keep the process from exiting.
+     */
+    private fun writeAbortFile(testId: String, mutationName: String?, limitMs: Long, message: String) {
+        if (verificationMode != VerificationMode.ACCUMULATE || testClassName.isEmpty()) return
+        val directory = resultsDirectory ?: DEFAULT_RESULTS_DIRECTORY
+        try {
+            val abort = AbortContent(testClassName, testId, mutationName, limitMs, testBudget.graceMs, message)
+            writeResultsFile(directory, "$testClassName${MutflowFiles.ABORT_FILE_SUFFIX}", MutflowFiles.buildAbortJson(abort))
+        } catch (e: Exception) {
+            println("[mutflow] WARNING: could not write the abort file to $directory: ${e.message}")
+        }
+    }
 
     private fun selectMutation(run: Int): Mutation? {
         val untestedMutations = buildUntestedMutations()
