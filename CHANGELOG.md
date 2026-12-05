@@ -1,5 +1,9 @@
 # Changelog
 
+## [Unreleased]
+### Added
+- `mutflow { commonDependencies = false }` for Kotlin Multiplatform projects. The plugin adds `mutflow-annotations` to `commonMain` and `mutflow-runtime` to `commonTest`, which reach every target: a project that also builds a target mutflow does not publish (`iosArm64`, `js`, ...) failed to resolve mutflow when compiling it, and a published library carried `mutflow-annotations` in its metadata. With the option off, the plugin adds `mutflow-runtime` only to the test source sets of the `jvm()` target and the published native targets and wires mutation testing only into those; the other targets build as if the plugin were absent, and the classes to mutate are named with `targets`. Verified with a `jvm()` + `iosArm64()` library: `iosArm64` compiles, the published POM and `.module` contain no mutflow, and `mutflowJvmTest` still runs every mutant. The default is unchanged, and a plain `kotlin("jvm")` project is unaffected. The plugin now also warns at configuration time, naming the targets, when the common dependencies are on and a declared target has no published mutflow artifacts. (#43)
+
 ## [1.8.0]
 ### Changed
 - Requires Kotlin 2.5. mutflow is built with Kotlin 2.5.0 and its artifacts require `kotlin-stdlib` 2.5.0; any 2.5.x patch release works. mutflow 1.7.1 is the last release for Kotlin 2.4.x.
