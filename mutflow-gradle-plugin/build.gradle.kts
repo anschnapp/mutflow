@@ -5,7 +5,10 @@ plugins {
 }
 
 dependencies {
-    implementation(kotlin("gradle-plugin-api"))
+    // compileOnly, including the gradle-plugin-api it brings along: the consumer's
+    // own Kotlin plugin provides these classes. Published as a dependency, the API's
+    // BOM would raise the consumer's Kotlin plugin to the version mutflow is built
+    // with, silently upgrading their Kotlin and defeating KotlinVersionCheck.
     compileOnly("org.jetbrains.kotlin:kotlin-gradle-plugin:${property("kotlinVersion")}")
 
     // Discovery/result file parsing for the native orchestration task. The
