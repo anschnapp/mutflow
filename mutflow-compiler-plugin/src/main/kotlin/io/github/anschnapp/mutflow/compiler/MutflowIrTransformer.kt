@@ -55,7 +55,8 @@ class MutflowIrTransformer(
     private val whenOperators: List<MutationOperator<IrWhen>> = defaultWhenOperators(),
     private val throwOperators: List<MutationOperator<IrThrow>> = defaultThrowOperators(),
     private val valueOperators: List<MutationOperator<IrGetValue>> = defaultValueOperators(),
-    private val targetPatterns: List<String> = emptyList()
+    private val targetPatterns: List<String> = emptyList(),
+    private val suppressions: SuppressionEntries = SuppressionEntries()
 ) : IrElementTransformerVoid() {
 
     companion object {
@@ -634,16 +635,36 @@ class MutflowIrTransformer(
         val asked = if (stack) matching else matching.take(1)
         if (asked.isEmpty()) return emptyList()
 
+        val mutations = asked.mapNotNull { operator ->
+            operator.mutation(node, context)?.takeIf { it.variantDescriptions.isNotEmpty() }
+        }
+        if (mutations.isEmpty()) return emptyList()
+
         val sourceLocation = sourceLocation(sourceOffset)
+        // A line entry from the build configuration acts exactly like a comment on the line,
+        // which skips the node before any occurrence on the line is counted.
+        if (suppressions.suppressesLine(sourceLocation)) return emptyList()
+
         val lineNumber = currentFile?.fileEntry?.getLineNumber(sourceOffset)?.plus(1) ?: 0
-        return asked.mapNotNull { operator ->
-            val mutation = operator.mutation(node, context)
-                ?.takeIf { it.variantDescriptions.isNotEmpty() }
-                ?: return@mapNotNull null
+        return mutations.mapNotNull { unfiltered ->
+            // The occurrence is counted before excluding variants, so the mutations left on the
+            // line keep the names they are reported with.
+            val occurrenceOnLine = nextOccurrenceOnLine(lineNumber, unfiltered.originalDescription)
+            val excluded = unfiltered.variantDescriptions.indices.filterTo(mutableSetOf()) { index ->
+                suppressions.excludes(
+                    SuppressionEntries.displayName(
+                        sourceLocation,
+                        unfiltered.originalDescription,
+                        unfiltered.variantDescriptions[index],
+                        occurrenceOnLine
+                    )
+                )
+            }
+            val mutation = unfiltered.withoutVariants(excluded) ?: return@mapNotNull null
             Point(
                 id = generatePointId(),
                 sourceLocation = sourceLocation,
-                occurrenceOnLine = nextOccurrenceOnLine(lineNumber, mutation.originalDescription),
+                occurrenceOnLine = occurrenceOnLine,
                 mutation = mutation
             ).also {
                 debug("MUTATION: ${mutation.originalDescription} at $sourceLocation (occurrence #${it.occurrenceOnLine}) " +

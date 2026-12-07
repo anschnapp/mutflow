@@ -562,6 +562,9 @@ class MutFlowSession internal constructor(
      * Returns a human-readable display name for a mutation.
      * Format: "(FileName.kt:line) original → variant"
      * Example: "(Calculator.kt:5) > → >="
+     *
+     * The compiler plugin builds the same name to match `mutflow { ignore; falsePositive }`
+     * entries (SuppressionEntries.displayName); keep the two formats in sync.
      */
     fun getDisplayName(mutation: Mutation): String {
         val meta = pointMetadata[mutation.pointId]

@@ -19,6 +19,19 @@ abstract class MutflowExtension {
     abstract val enabled: Property<Boolean>
     abstract val targets: ListProperty<String>
 
+    /**
+     * Mutations to exclude without a comment in the production source. An
+     * entry is either a line, `"Reassembly.kt:94"`, which suppresses every
+     * mutation on it like a `// mutflow:ignore` comment, or a mutation name
+     * as mutflow reports it, `"(Reassembly.kt:94) 0 → 1"`, which excludes only
+     * that mutation. The compiler warns about an entry that no longer matches.
+     * Applies to every target, JVM and Native.
+     */
+    abstract val ignore: ListProperty<String>
+
+    /** Like [ignore], for reviewed equivalent mutants (`// mutflow:falsePositive`). */
+    abstract val falsePositive: ListProperty<String>
+
     // ---- Run-loop settings (Kotlin Multiplatform projects) ----
     // A plain kotlin("jvm") project configures these per test class on
     // @MutFlowTest. A multiplatform project cannot: its commonTest classes
@@ -129,6 +142,8 @@ class MutflowGradlePlugin : Plugin<Project>, KotlinCompilerPluginSupportPlugin {
                 .orElse(true)
         )
         extension.targets.convention(emptyList())
+        extension.ignore.convention(emptyList())
+        extension.falsePositive.convention(emptyList())
         extension.maxMutationRuns.convention(Int.MAX_VALUE)
         extension.timeoutMs.convention(60_000L)
         extension.verificationMode.convention("STRICT")
@@ -347,6 +362,12 @@ class MutflowGradlePlugin : Plugin<Project>, KotlinCompilerPluginSupportPlugin {
             } else {
                 extension?.targets?.get()?.forEach { target ->
                     options.add(SubpluginOption("target", target))
+                }
+                extension?.ignore?.get()?.forEach { entry ->
+                    options.add(SubpluginOption("ignore", entry))
+                }
+                extension?.falsePositive?.get()?.forEach { entry ->
+                    options.add(SubpluginOption("falsePositive", entry))
                 }
             }
             options

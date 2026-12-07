@@ -110,6 +110,25 @@ sealed interface Mutation {
 }
 
 /**
+ * This mutation without the variants at [excluded] indices, or null when none is left.
+ * The remaining variants keep their descriptions, so their names do not change.
+ */
+fun Mutation.withoutVariants(excluded: Set<Int>): Mutation? {
+    if (excluded.isEmpty()) return this
+    return when (this) {
+        is Mutation.Replace ->
+            variants.filterIndexed { index, _ -> index !in excluded }
+                .takeIf { it.isNotEmpty() }
+                ?.let { Mutation.Replace(originalDescription, it) }
+        is Mutation.OverOperands ->
+            variants.filterIndexed { index, _ -> index !in excluded }
+                .takeIf { it.isNotEmpty() }
+                ?.let { Mutation.OverOperands(originalDescription, operands, original, it) }
+        is Mutation.Fused -> null
+    }
+}
+
+/**
  * The hoisted operands of a [Mutation.OverOperands], in the order it listed them.
  *
  * Every access builds a fresh expression that reads the operand's value, so an operand can be
