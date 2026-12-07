@@ -1,8 +1,14 @@
 # Changelog
 
-## [Unreleased]
+## [1.9.0]
 ### Added
 - `mutflow { commonDependencies = false }` for Kotlin Multiplatform projects. The plugin adds `mutflow-annotations` to `commonMain` and `mutflow-runtime` to `commonTest`, which reach every target: a project that also builds a target mutflow does not publish (`iosArm64`, `js`, ...) failed to resolve mutflow when compiling it, and a published library carried `mutflow-annotations` in its metadata. With the option off, the plugin adds `mutflow-runtime` only to the test source sets of the `jvm()` target and the published native targets and wires mutation testing only into those; the other targets build as if the plugin were absent, and the classes to mutate are named with `targets`. Verified with a `jvm()` + `iosArm64()` library: `iosArm64` compiles, the published POM and `.module` contain no mutflow, and `mutflowJvmTest` still runs every mutant. The default is unchanged, and a plain `kotlin("jvm")` project is unaffected. The plugin now also warns at configuration time, naming the targets, when the common dependencies are on and a declared target has no published mutflow artifacts. (#43)
+
+### Fixed
+- mutflow no longer raises a project's Kotlin version, and the Kotlin version check added in 1.8.0 now works. The Gradle plugin published a dependency on `kotlin-gradle-plugin-api`, which raised the project's Kotlin Gradle plugin to 2.5.0. With 1.8.0, a project declaring Kotlin 2.4.x was therefore silently built with Kotlin 2.5.0, production code and its `kotlin-stdlib` included, and the check saw 2.5.0 and passed. The dependency is gone, and such a project now stops with the version mismatch error: upgrade Kotlin to 2.5.x, or use mutflow 1.7.1 to stay on 2.4.x. If you built with 1.8.0 while declaring an older Kotlin, rebuild after choosing one. Projects on Kotlin 2.5.x need no change.
+
+### Contributors
+Thanks to @trancee for the `commonDependencies` option (#50).
 
 ## [1.8.0]
 ### Changed
