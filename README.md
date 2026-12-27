@@ -479,7 +479,7 @@ Mutations are matched across classes by mutation point and variant, which is sta
 
 ### Suppressing Mutations
 
-Suppression works regardless of how the class was targeted (annotation or Gradle config). mutflow provides three levels of suppression granularity:
+Suppression works regardless of how the class was targeted (annotation or Gradle config). mutflow provides four levels of suppression granularity:
 
 **Class level** - skip all mutations in a class:
 ```kotlin
@@ -517,6 +517,23 @@ Two comment keywords are supported - same technical effect, different intent:
 Free-form text after the keyword documents the reason for reviewers.
 
 **Inline comment** suppresses mutations on the same line. **Standalone comment** (on its own line) suppresses mutations on the next line. Comments have zero production overhead - they are stripped by the compiler and nothing appears in the production bytecode.
+
+**Build configuration** - the same exclusions without touching production code, for projects that keep test metadata out of their sources:
+```kotlin
+// In build.gradle.kts
+mutflow {
+    ignore = listOf("(Calculator.kt:12) > → >=")
+    falsePositive = listOf("(Reassembly.kt:94) 0 → 1", "(Reassembly.kt:94) 0 → -1 #2")
+}
+```
+
+An entry is a mutation name copied from mutflow's output, `(File.kt:line) original → variant` (with its ` #2` suffix if it has one). It excludes only that mutation, and the other mutations on the line keep their names. There is no entry for a whole line: when code above it moves, a line entry would silently hide whatever mutations then sit on that line. To exclude a whole line, use a `// mutflow:ignore` comment, which moves with the code. An entry that is not a mutation name, such as a bare `File.kt:line`, is reported as malformed. Files are matched by name, so an entry applies to every file of that name among the targets. `ignore` and `falsePositive` have the same effect, like the two comment keywords.
+
+When code moves, an entry can stop matching. The compiler then warns about it, naming the entry:
+```
+w: [mutflow] suppression entry '(Reassembly.kt:94) 0 → 1' matches no mutation; the code may have moved, so update or remove the entry
+```
+An entry for a file that is not part of a compilation is not reported there, since in a multiplatform project it can belong to another target's source set. The entries apply to every target, JVM and Native.
 
 ### Selection and Shuffle Parameters
 
@@ -763,9 +780,9 @@ classes is generated, so the DSL is the configuration surface. (A plain
 `kotlin("jvm")` project keeps configuring `@MutFlowTest` directly.)
 
 `MUTFLOW_VERIFICATION_MODE` overrides the mode per run, like on the JVM.
-`@MutationTarget`, Gradle target patterns, `@SuppressMutations` and the
+`@MutationTarget`, Gradle target patterns, `@SuppressMutations`, the
 comment-based suppression (`// mutflow:ignore`, `// mutflow:falsePositive`)
-work unchanged - they are compile-time and backend-neutral. Timed-out
+and the `ignore`/`falsePositive` DSL entries work unchanged - they are compile-time and backend-neutral. Timed-out
 mutations (infinite loops) fail the build with the affected line, same
 fail-loudly rule as the JVM.
 

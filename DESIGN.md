@@ -451,6 +451,28 @@ if (retryCount > MAX_RETRIES) { ... }
 
 **Why not a function call or annotation?** A function call like `ignoreMutationsForNextLine()` would leave a no-op call in production bytecode (the compiler plugin only runs during test compilation in the dual-build setup). Annotations cannot target individual expressions/lines in Kotlin. Comments are zero-cost and familiar from tools like SonarQube and PMD.
 
+#### Build-Configuration Suppression
+
+Comments require editing the source. For code that cannot or should not carry markers (shared `commonMain` code, generated sources, triage decisions kept with the build), the Gradle DSL accepts `ignore` and `falsePositive` entries:
+
+```kotlin
+mutflow {
+    ignore.add("(Logger.kt:42) > → >=")              // one variant, as reported by mutflow
+    falsePositive.add("(Calculator.kt:94) 0 → 1 #2") // the second `0` on that line
+}
+```
+
+**How it works:**
+1. The Gradle plugin passes the entries to the compiler plugin of mutating compilations only
+2. `SuppressionEntries` keeps the entries as a set of display names (with an optional ` #n` occurrence suffix)
+3. In `collectPoints`, the occurrence on the line is counted first, then `withoutExcludedVariants` removes every variant whose display name is an entry and drops the point once no variant remains. Counting first keeps the names of the remaining mutations stable
+4. Display names are built with the same format as the runtime's `getDisplayName`; a sample test fails when the two drift apart
+5. After the transform, entries that are not display names, and entries that matched nothing in a file of the current compilation, are reported as `w: [mutflow]` compiler warnings; entries for files outside the compilation are skipped so a shared list works across KMP targets
+
+**Why no line entries:** an entry naming a whole line (`File.kt:42`) was considered and rejected. Both forms go stale when code above them moves, but differently: a stale mutation name almost always stops matching and is warned about, while a stale line entry can silently hide the unrelated mutations that now sit on that line. Whole-line exclusion stays available through the `// mutflow:ignore` comment, which moves with the code.
+
+Matching uses the file name only, like the reported source locations.
+
 ### 7. Target Filtering for Integration Tests
 
 In integration tests, `MutFlow.underTest {}` blocks often exercise multiple `@MutationTarget` classes, but you may only care about mutations in the class you're actually testing. Target filtering lets you scope which classes produce active mutations:
