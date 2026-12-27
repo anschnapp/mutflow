@@ -21,11 +21,11 @@ abstract class MutflowExtension {
 
     /**
      * Mutations to exclude without a comment in the production source. An
-     * entry is either a line, `"Reassembly.kt:94"`, which suppresses every
-     * mutation on it like a `// mutflow:ignore` comment, or a mutation name
-     * as mutflow reports it, `"(Reassembly.kt:94) 0 → 1"`, which excludes only
-     * that mutation. The compiler warns about an entry that no longer matches.
-     * Applies to every target, JVM and Native.
+     * entry is a mutation name as mutflow reports it,
+     * `"(Reassembly.kt:94) 0 → 1"`, and excludes only that mutation. To
+     * exclude a whole line, use a `// mutflow:ignore` comment, which moves
+     * with the code. The compiler warns about an entry that is not a mutation
+     * name or no longer matches. Applies to every target, JVM and Native.
      */
     abstract val ignore: ListProperty<String>
 

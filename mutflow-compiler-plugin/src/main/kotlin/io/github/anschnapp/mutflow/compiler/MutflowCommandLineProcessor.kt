@@ -34,15 +34,15 @@ class MutflowCommandLineProcessor : CommandLineProcessor {
         ),
         CliOption(
             optionName = "ignore",
-            valueDescription = "<File.kt:line or mutation name>",
-            description = "Exclude the mutations on a line, or one mutation by its reported name, like a mutflow:ignore comment",
+            valueDescription = "<mutation name>",
+            description = "Exclude one mutation by its reported name, (File.kt:line) original → variant, like a mutflow:ignore comment",
             required = false,
             allowMultipleOccurrences = true
         ),
         CliOption(
             optionName = "falsePositive",
-            valueDescription = "<File.kt:line or mutation name>",
-            description = "Exclude the mutations on a line, or one mutation by its reported name, like a mutflow:falsePositive comment",
+            valueDescription = "<mutation name>",
+            description = "Exclude one mutation by its reported name, (File.kt:line) original → variant, like a mutflow:falsePositive comment",
             required = false,
             allowMultipleOccurrences = true
         ),

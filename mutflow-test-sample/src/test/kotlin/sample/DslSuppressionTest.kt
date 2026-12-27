@@ -7,12 +7,11 @@ import io.github.anschnapp.mutflow.Shuffle
 import kotlin.test.*
 
 /**
- * Exclusions from the build configuration (mutflow { ignore; falsePositive }) discover the
- * same mutations as the source comments they stand for in [CommentSuppressionTest].
+ * Exclusions from the build configuration (mutflow { ignore; falsePositive }) remove exactly
+ * the mutations they name, under the names the runtime reports.
  */
 class DslSuppressionTest {
 
-    private val calculator = Calculator()
     private val target = DslSuppressionTarget()
 
     @BeforeTest
@@ -21,44 +20,73 @@ class DslSuppressionTest {
         MutFlow.reset()
     }
 
-    /** Variant counts of the mutation points [block] discovers, sorted. */
-    private fun discoveredVariantCounts(block: () -> Unit): List<Int> {
-        MutationRegistry.reset()
-        MutFlow.reset()
-        MutFlow.underTest(run = 0, selection = Selection.MostLikelyStable, shuffle = Shuffle.PerChange) { block() }
-        return MutFlow.getRegistryState().discoveredPoints.values.sorted()
+    /** The names the runtime reports for every mutation [block] discovers on [line]. */
+    private fun reportedNames(line: Int, block: () -> Unit): List<String> {
+        val sessionId = MutFlow.createSession(
+            selection = Selection.MostLikelyStable, shuffle = Shuffle.PerChange, maxRuns = Int.MAX_VALUE
+        )
+        val session = checkNotNull(MutFlow.getSession(sessionId))
+        val names = mutableListOf<String>()
+        try {
+            MutFlow.startRun(sessionId, 0)
+            session.runTest("block") { session.underTest { block() } }
+            MutFlow.endRun(sessionId)
+
+            var run = 1
+            while (true) {
+                val mutation = MutFlow.selectMutationForRun(sessionId, run) ?: break
+                names += session.getDisplayName(mutation)
+                MutFlow.startRun(sessionId, run, mutation)
+                session.recordMutationResult()
+                MutFlow.endRun(sessionId)
+                run++
+            }
+        } finally {
+            MutFlow.closeSession(sessionId)
+        }
+        return names.filter { it.startsWith("(DslSuppressionTarget.kt:$line) ") }
     }
 
     @Test
-    fun `line entries discover the same mutations as the comments`() {
-        assertEquals(
-            discoveredVariantCounts { calculator.isLargeIgnored(150) },
-            discoveredVariantCounts { target.isLargeIgnored(150) }
-        )
-        assertEquals(
-            discoveredVariantCounts { calculator.isSmallFalsePositive(5) },
-            discoveredVariantCounts { target.isSmallFalsePositive(5) }
-        )
-        assertEquals(
-            discoveredVariantCounts { calculator.mixedSuppression(5, 5) },
-            discoveredVariantCounts { target.mixedSuppression(5, 5) }
-        )
-        assertEquals(emptyList(), discoveredVariantCounts { target.isLargeIgnored(150) })
+    fun `the runtime reports a mutation by the name an entry uses`() {
+        val names = reportedNames(19) { target.isPositive(5) }
+
+        // Built like SuppressionEntries.displayName; fails when it and the runtime drift apart.
+        assertTrue("(DslSuppressionTarget.kt:19) 0 → 1" in names, names.toString())
     }
 
     @Test
-    fun `a mutation name entry excludes only that mutation`() {
-        // x > 0: relational (>=, <) and constant boundary (1, -1). Excluding "0 → 1" leaves
-        // the boundary point with -1 only.
-        assertEquals(listOf(2, 2), discoveredVariantCounts { target.isPositive(5) })
-        assertEquals(listOf(1, 2), discoveredVariantCounts { target.isPositiveOneExcluded(5) })
+    fun `an entry excludes only the mutation it names`() {
+        val names = reportedNames(13) { target.isPositiveOneExcluded(5) }
+
+        assertFalse("(DslSuppressionTarget.kt:13) 0 → 1" in names, names.toString())
+        assertTrue("(DslSuppressionTarget.kt:13) 0 → -1" in names, names.toString())
+        assertTrue("(DslSuppressionTarget.kt:13) > → >=" in names, names.toString())
+    }
+
+    @Test
+    fun `excluding every variant of a mutation removes it`() {
+        val names = reportedNames(15) { target.isLargeRelationalExcluded(150) }
+
+        assertTrue(names.none { it.startsWith("(DslSuppressionTarget.kt:15) > → ") }, names.toString())
+        assertTrue(names.any { it.startsWith("(DslSuppressionTarget.kt:15) 100 → ") }, names.toString())
+    }
+
+    @Test
+    fun `excluding a second occurrence keeps the names on its line`() {
+        val names = reportedNames(17) { target.bothPositive(5, 5) }
+
+        assertFalse("(DslSuppressionTarget.kt:17) 0 → 1 #2" in names, names.toString())
+        assertTrue("(DslSuppressionTarget.kt:17) 0 → -1 #2" in names, names.toString())
+        assertTrue("(DslSuppressionTarget.kt:17) 0 → 1" in names, names.toString())
+        assertTrue("(DslSuppressionTarget.kt:17) 0 → -1" in names, names.toString())
     }
 
     @Test
     fun `excluded code keeps its original behavior`() {
-        assertTrue(target.isLargeIgnored(150))
-        assertFalse(target.isSmallFalsePositive(15))
         assertTrue(target.isPositiveOneExcluded(1))
         assertFalse(target.isPositiveOneExcluded(0))
+        assertTrue(target.isLargeRelationalExcluded(101))
+        assertFalse(target.isLargeRelationalExcluded(100))
     }
 }

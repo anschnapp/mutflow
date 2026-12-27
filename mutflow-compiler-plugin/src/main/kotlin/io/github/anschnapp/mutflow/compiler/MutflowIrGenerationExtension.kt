@@ -50,8 +50,11 @@ class MutflowIrGenerationExtension(
         moduleFragment.transform(transformer, null)
         debug("  transformation complete")
 
-        val fileNames = moduleFragment.files.mapTo(mutableSetOf()) { it.fileEntry.name.substringAfterLast('/') }
-        suppressions.unmatched(fileNames).forEach { warning ->
+        // Warn about entries that excluded nothing, so they do not go stale silently.
+        // Only files of this compilation count: in a multiplatform project every target gets the
+        // same list, and an entry for a jvmMain file must not warn while linuxX64 compiles.
+        val compiledFiles = moduleFragment.files.mapTo(mutableSetOf()) { it.fileEntry.name.substringAfterLast('/') }
+        suppressions.unmatched(compiledFiles).forEach { warning ->
             messageCollector.report(CompilerMessageSeverity.WARNING, warning)
         }
 

@@ -5,89 +5,59 @@ package io.github.anschnapp.mutflow.compiler
  * rather than by a comment in the production source. Both lists behave the same; the split
  * only records why an entry is there, like the two comment forms.
  *
- * An entry takes one of two forms:
- * - `File.kt:94` suppresses every mutation on that line, exactly like a `// mutflow:ignore`
- *   comment on it.
- * - A display name as mutflow reports it, `(File.kt:94) 0 → 1` or `(File.kt:94) > → >= #2`,
- *   excludes that one mutation and leaves the others on the line.
+ * An entry is a mutation name as mutflow reports it, `(File.kt:94) 0 → 1` or
+ * `(File.kt:94) > → >= #2`, and excludes that one mutation. There is no entry for a whole line:
+ * when code above it moves, a line entry silently hides whatever mutations then sit on that line,
+ * while a stale name only stops matching and is reported (see [unmatched]). To exclude a whole
+ * line, put a `// mutflow:ignore` comment on it, which moves with the code.
  *
- * Files are matched by name, as in display names, so an entry applies to every file of that
+ * Files are matched by name, as in mutation names, so an entry applies to every file of that
  * name in the compilation.
- *
- * Every entry remembers whether it excluded anything, so entries that no longer match after
- * the code moved can be reported (see [unmatched]).
  */
 class SuppressionEntries(ignore: List<String> = emptyList(), falsePositive: List<String> = emptyList()) {
 
-    private class Entry(val option: String, val text: String) {
-        val isDisplayName = text.startsWith("(")
+    private val entries = (ignore + falsePositive).map { it.trim() }.toSet()
+    private val matched = mutableSetOf<String>()
 
-        /** `File.kt:94`, or null when the entry is malformed. */
-        val location: String? = run {
-            val location = if (isDisplayName) {
-                val close = text.indexOf(')')
-                if (close < 0 || !text.substring(close + 1).startsWith(" ")) return@run null
-                text.substring(1, close)
-            } else {
-                text
-            }
-            val colon = location.lastIndexOf(':')
-            val line = location.substring(colon + 1).toIntOrNull()
-            if (colon <= 0 || line == null || line < 1) null else location
-        }
-
-        val fileName: String? get() = location?.substringBeforeLast(':')
-
-        var used = false
-    }
-
-    private val entries = ignore.map { Entry("ignore", it.trim()) } +
-        falsePositive.map { Entry("falsePositive", it.trim()) }
-
-    private val lineEntries = entries.filter { !it.isDisplayName && it.location != null }.groupBy { it.location!! }
-    private val displayNameEntries = entries.filter { it.isDisplayName && it.location != null }.groupBy { it.text }
-
-    val isEmpty: Boolean get() = entries.isEmpty()
+    /** Whether an entry excludes the mutation named [displayName]; remembers the match. */
+    fun excludes(displayName: String): Boolean =
+        (displayName in entries).also { if (it) matched += displayName }
 
     /**
-     * Whether a line entry suppresses [location] (`File.kt:94`). Ask only when the line has a
-     * mutation to suppress: the matching entries are marked as used.
+     * [mutation] without the variants an entry excludes; null when none is left. [location] and
+     * [occurrenceOnLine] are those the mutation is reported with.
      */
-    fun suppressesLine(location: String): Boolean {
-        val matching = lineEntries[location] ?: return false
-        matching.forEach { it.used = true }
-        return true
-    }
-
-    /** Whether a display-name entry excludes the mutation named [displayName]; marks it used. */
-    fun excludes(displayName: String): Boolean {
-        val matching = displayNameEntries[displayName] ?: return false
-        matching.forEach { it.used = true }
-        return true
+    fun withoutExcludedVariants(mutation: Mutation, location: String, occurrenceOnLine: Int): Mutation? {
+        val excluded = mutation.variantDescriptions.indices.filterTo(mutableSetOf()) { index ->
+            excludes(displayName(location, mutation.originalDescription, mutation.variantDescriptions[index], occurrenceOnLine))
+        }
+        return mutation.withoutVariants(excluded)
     }
 
     /**
-     * Warnings for entries that excluded nothing in a compilation of [fileNames]. An entry for a
-     * file the compilation does not contain is left out: in a multiplatform project it may name
-     * a file of another target's source set, and such an entry cannot exclude anything here.
+     * Warnings for malformed entries, and for entries that excluded nothing in a compilation of
+     * [fileNames]. An entry for a file the compilation does not contain is left out: in a
+     * multiplatform project it may name a file of another target's source set, and such an
+     * entry cannot exclude anything here.
      */
     fun unmatched(fileNames: Set<String>): List<String> = entries.mapNotNull { entry ->
+        val file = namePattern.matchEntire(entry)?.groupValues?.get(1)
         when {
-            entry.location == null ->
-                "[mutflow] ${entry.option} entry '${entry.text}' is not a 'File.kt:line' location or a " +
-                    "'(File.kt:line) original → variant' mutation name, so it excludes nothing"
-            entry.used || entry.fileName !in fileNames -> null
-            entry.isDisplayName ->
-                "[mutflow] ${entry.option} entry '${entry.text}' matches no mutation; the code may have " +
-                    "moved or changed, so check the current mutation names and update the entry"
+            file == null ->
+                "[mutflow] suppression entry '$entry' is not a '(File.kt:line) original → variant' mutation name"
+            entry in matched || file !in fileNames -> null
             else ->
-                "[mutflow] ${entry.option} entry '${entry.text}' matches no mutation on that line; the " +
-                    "code may have moved, so update or remove the entry"
+                "[mutflow] suppression entry '$entry' matches no mutation; the code may have moved, so update or remove the entry"
         }
     }
 
     companion object {
-        /** The name mutflow reports for a mutation, built the same way as the runtime does. */
+        private val namePattern = Regex("""\((.+):[1-9]\d*\) .+""")
+
+        /**
+         * The name mutflow reports for a mutation, built the same way as the runtime's
+         * `MutFlowSession.getDisplayName`; DslSuppressionTest fails when the two drift apart.
+         */
         fun displayName(sourceLocation: String, original: String, variant: String, occurrenceOnLine: Int): String {
             val occurrenceSuffix = if (occurrenceOnLine > 1) " #$occurrenceOnLine" else ""
             return "($sourceLocation) $original → $variant$occurrenceSuffix"

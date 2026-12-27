@@ -35,13 +35,13 @@ tasks.withType<KotlinCompilationTask<*>>().configureEach {
         // A @Serializable class and, through `.**`, the serializer object generated inside it.
         freeCompilerArgs.addAll("-P", "plugin:io.github.anschnapp.mutflow:target=sample.SerializableTarget")
         freeCompilerArgs.addAll("-P", "plugin:io.github.anschnapp.mutflow:target=sample.SerializableTarget.**")
+        // DslSuppressionTarget: the mutflow { ignore; falsePositive } entries, as the Gradle plugin passes them.
+        freeCompilerArgs.addAll("-P", "plugin:io.github.anschnapp.mutflow:falsePositive=(DslSuppressionTarget.kt:13) 0 → 1")
+        freeCompilerArgs.addAll("-P", "plugin:io.github.anschnapp.mutflow:ignore=(DslSuppressionTarget.kt:15) > → >=")
+        freeCompilerArgs.addAll("-P", "plugin:io.github.anschnapp.mutflow:ignore=(DslSuppressionTarget.kt:15) > → <")
+        freeCompilerArgs.addAll("-P", "plugin:io.github.anschnapp.mutflow:falsePositive=(DslSuppressionTarget.kt:17) 0 → 1 #2")
         // mutflow only sees what the serialization plugin generates when it runs after it, as it
         // does in a build that passes it with -Xplugin alone.
-        // DslSuppressionTarget: the mutflow { ignore; falsePositive } entries, as the Gradle plugin passes them.
-        freeCompilerArgs.addAll("-P", "plugin:io.github.anschnapp.mutflow:ignore=DslSuppressionTarget.kt:13")
-        freeCompilerArgs.addAll("-P", "plugin:io.github.anschnapp.mutflow:falsePositive=DslSuppressionTarget.kt:16")
-        freeCompilerArgs.addAll("-P", "plugin:io.github.anschnapp.mutflow:ignore=DslSuppressionTarget.kt:20")
-        freeCompilerArgs.addAll("-P", "plugin:io.github.anschnapp.mutflow:falsePositive=(DslSuppressionTarget.kt:25) 0 → 1")
         freeCompilerArgs.add("-Xcompiler-plugin-order=org.jetbrains.kotlinx.serialization>io.github.anschnapp.mutflow")
     }
 }

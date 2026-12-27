@@ -501,16 +501,16 @@ Free-form text after the keyword documents the reason for reviewers.
 ```kotlin
 // In build.gradle.kts
 mutflow {
-    ignore = listOf("Calculator.kt:12")                // every mutation on the line
-    falsePositive = listOf("(Reassembly.kt:94) 0 → 1") // one mutation, by the name mutflow reports
+    ignore = listOf("(Calculator.kt:12) > → >=")
+    falsePositive = listOf("(Reassembly.kt:94) 0 → 1", "(Reassembly.kt:94) 0 → -1 #2")
 }
 ```
 
-An entry is either a line, `File.kt:line`, which works exactly like a comment on that line, or a mutation name copied from mutflow's output, `(File.kt:line) original → variant` (with its ` #2` suffix if it has one), which excludes only that mutation and leaves the others on the line. Lines are the ones mutflow reports for a mutation. Files are matched by name, so an entry applies to every file of that name among the targets. `ignore` and `falsePositive` have the same effect, like the two comment keywords.
+An entry is a mutation name copied from mutflow's output, `(File.kt:line) original → variant` (with its ` #2` suffix if it has one). It excludes only that mutation, and the other mutations on the line keep their names. There is no entry for a whole line: when code above it moves, a line entry would silently hide whatever mutations then sit on that line. To exclude a whole line, use a `// mutflow:ignore` comment, which moves with the code. An entry that is not a mutation name, such as a bare `File.kt:line`, is reported as malformed. Files are matched by name, so an entry applies to every file of that name among the targets. `ignore` and `falsePositive` have the same effect, like the two comment keywords.
 
 When code moves, an entry can stop matching. The compiler then warns about it, naming the entry:
 ```
-w: [mutflow] falsePositive entry '(Reassembly.kt:94) 0 → 1' matches no mutation; the code may have moved or changed, so check the current mutation names and update the entry
+w: [mutflow] suppression entry '(Reassembly.kt:94) 0 → 1' matches no mutation; the code may have moved, so update or remove the entry
 ```
 An entry for a file that is not part of a compilation is not reported there, since in a multiplatform project it can belong to another target's source set. The entries apply to every target, JVM and Native.
 

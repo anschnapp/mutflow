@@ -457,17 +457,19 @@ Comments require editing the source. For code that cannot or should not carry ma
 
 ```kotlin
 mutflow {
-    ignore.add("Logger.kt:42")                       // every mutation on that line
-    falsePositive.add("(Calculator.kt:94) 0 → 1")    // one variant, as reported by mutflow
+    ignore.add("(Logger.kt:42) > → >=")              // one variant, as reported by mutflow
+    falsePositive.add("(Calculator.kt:94) 0 → 1 #2") // the second `0` on that line
 }
 ```
 
 **How it works:**
 1. The Gradle plugin passes the entries to the compiler plugin of mutating compilations only
-2. `SuppressionEntries` parses each entry as a line (`File.kt:line`) or a display name (starting with `(`, optional ` #n` occurrence suffix)
-3. In `collectPoints`, a line entry drops the point before occurrence counting (same as a comment); a display-name entry removes the matching variant and drops the point once no variant remains
-4. Display names are built with the same format as the runtime's `getDisplayName`, so occurrence numbering stays stable
-5. After the transform, entries that matched nothing in a file of the current compilation are reported as `w: [mutflow]` compiler warnings; entries for files outside the compilation are skipped so a shared list works across KMP targets
+2. `SuppressionEntries` keeps the entries as a set of display names (with an optional ` #n` occurrence suffix)
+3. In `collectPoints`, the occurrence on the line is counted first, then `withoutExcludedVariants` removes every variant whose display name is an entry and drops the point once no variant remains. Counting first keeps the names of the remaining mutations stable
+4. Display names are built with the same format as the runtime's `getDisplayName`; a sample test fails when the two drift apart
+5. After the transform, entries that are not display names, and entries that matched nothing in a file of the current compilation, are reported as `w: [mutflow]` compiler warnings; entries for files outside the compilation are skipped so a shared list works across KMP targets
+
+**Why no line entries:** an entry naming a whole line (`File.kt:42`) was considered and rejected. Both forms go stale when code above them moves, but differently: a stale mutation name almost always stops matching and is warned about, while a stale line entry can silently hide the unrelated mutations that now sit on that line. Whole-line exclusion stays available through the `// mutflow:ignore` comment, which moves with the code.
 
 Matching uses the file name only, like the reported source locations.
 
