@@ -50,7 +50,13 @@ class MutflowCompilerPluginRegistrar : CompilerPluginRegistrar() {
         val messageCollector = configuration.get(CommonConfigurationKeys.MESSAGE_COLLECTOR_KEY)
             ?: MessageCollector.NONE
         IrGenerationExtension.registerExtension(
-            MutflowIrGenerationExtension(targetPatterns, annotateTestClasses, messageCollector)
+            MutflowIrGenerationExtension(
+                targetPatterns,
+                annotateTestClasses,
+                messageCollector,
+                ignore = configuration.get(MUTFLOW_IGNORE_KEY) ?: emptyList(),
+                falsePositive = configuration.get(MUTFLOW_FALSE_POSITIVE_KEY) ?: emptyList()
+            )
         )
         debug("  IrGenerationExtension registered")
     }
