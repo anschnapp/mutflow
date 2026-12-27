@@ -55,7 +55,8 @@ class MutflowIrTransformer(
     private val whenOperators: List<MutationOperator<IrWhen>> = defaultWhenOperators(),
     private val throwOperators: List<MutationOperator<IrThrow>> = defaultThrowOperators(),
     private val valueOperators: List<MutationOperator<IrGetValue>> = defaultValueOperators(),
-    private val targetPatterns: List<String> = emptyList()
+    private val targetPatterns: List<String> = emptyList(),
+    private val suppressions: SuppressionEntries = SuppressionEntries()
 ) : IrElementTransformerVoid() {
 
     companion object {
@@ -637,13 +638,17 @@ class MutflowIrTransformer(
         val sourceLocation = sourceLocation(sourceOffset)
         val lineNumber = currentFile?.fileEntry?.getLineNumber(sourceOffset)?.plus(1) ?: 0
         return asked.mapNotNull { operator ->
-            val mutation = operator.mutation(node, context)
+            val unfiltered = operator.mutation(node, context)
                 ?.takeIf { it.variantDescriptions.isNotEmpty() }
+                ?: return@mapNotNull null
+            // Count before filtering, so the remaining mutations keep their reported names.
+            val occurrenceOnLine = nextOccurrenceOnLine(lineNumber, unfiltered.originalDescription)
+            val mutation = suppressions.withoutExcludedVariants(unfiltered, sourceLocation, occurrenceOnLine)
                 ?: return@mapNotNull null
             Point(
                 id = generatePointId(),
                 sourceLocation = sourceLocation,
-                occurrenceOnLine = nextOccurrenceOnLine(lineNumber, mutation.originalDescription),
+                occurrenceOnLine = occurrenceOnLine,
                 mutation = mutation
             ).also {
                 debug("MUTATION: ${mutation.originalDescription} at $sourceLocation (occurrence #${it.occurrenceOnLine}) " +
