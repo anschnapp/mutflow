@@ -280,6 +280,40 @@ class MutationRegistryTest {
         blocking.join(5_000)
     }
 
+    @Test
+    fun `an abandoned coroutine that resumes late leaves the next session and the lock alone`() {
+        val abandonedReports = mutableListOf<SessionResult>()
+        val suspended = CompletableFuture<Continuation<Unit>>()
+        val abandoned = CompletableFuture<Unit>()
+        val hangingTest: suspend () -> Unit = {
+            MutationRegistry.coWithSession(onSessionEnd = { abandonedReports += it }) {
+                suspendCoroutine<Unit> { suspended.complete(it) }
+            }
+        }
+        hangingTest.startCoroutine(Continuation(EmptyCoroutineContext) { abandoned.complete(Unit) })
+        val continuation = suspended.get(5, TimeUnit.SECONDS)
+
+        assertTrue(MutationRegistry.closeAbandonedSession())
+        assertFalse(MutationRegistry.hasActiveSession())
+        assertFalse(MutationRegistry.closeAbandonedSession(), "nothing left to close")
+
+        val entered = CountDownLatch(1)
+        var waiting: Thread? = null
+        MutationRegistry.withSession {
+            thread { continuation.resume(Unit) }
+            abandoned.get(5, TimeUnit.SECONDS)
+            assertTrue(MutationRegistry.hasActiveSession(), "the late close must not clear the next session")
+
+            waiting = thread { MutationRegistry.withSession { entered.countDown() } }
+            assertFalse(entered.await(200, TimeUnit.MILLISECONDS), "the late close must not release a second permit")
+        }
+
+        assertTrue(entered.await(5, TimeUnit.SECONDS))
+        waiting!!.join(5_000)
+        assertTrue(abandonedReports.isEmpty(), "an abandoned session reports nothing")
+        assertFalse(MutationRegistry.hasActiveSession())
+    }
+
     /** Starts [block] on the calling thread and waits for it, wherever it resumes. */
     private fun <T> runSuspending(block: suspend () -> T): T {
         val result = CompletableFuture<T>()

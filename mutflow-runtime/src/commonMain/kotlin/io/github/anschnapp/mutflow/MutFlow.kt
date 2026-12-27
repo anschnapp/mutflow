@@ -135,6 +135,13 @@ object MutFlow {
      * Called by JUnit extension after each class template invocation.
      */
     fun endRun(sessionId: SessionId) {
+        // Every test of the run has returned, so a registry session that is still
+        // open belongs to a coUnderTest block that never resumed (usually a mutant
+        // that hangs on a suspension). Left open, it would make every later
+        // underTest fail with "Session already active" and count as a kill.
+        if (MutationRegistry.closeAbandonedSession()) {
+            println("[mutflow] WARNING: A coUnderTest block was still suspended after its test returned (likely a hanging mutation) - its session was closed")
+        }
         sessions[sessionId]?.endRun()
         threadToSession.remove(currentThreadId())
     }
