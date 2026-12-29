@@ -402,7 +402,8 @@ private class JsonReader(private val text: String) {
             't' -> readLiteral("true", true)
             'f' -> readLiteral("false", false)
             'n' -> readLiteral("null", null)
-            else -> if (ch == '-' || ch.isDigit()) readNumber() else fail("unexpected character '$ch'")
+            '-', in '0'..'9' -> readNumber()
+            else -> fail("unexpected character '$ch'")
         }
     }
 
@@ -478,7 +479,10 @@ private class JsonReader(private val text: String) {
     private fun readNumber(): Long {
         val start = pos
         if (peek() == '-') pos++
-        while (pos < text.length && text[pos].isDigit()) pos++
+        if (peek() == '0' && pos + 1 < text.length && text[pos + 1] in '0'..'9') {
+            fail("leading zero in number")
+        }
+        while (pos < text.length && text[pos] in '0'..'9') pos++
         val raw = text.substring(start, pos)
         // The files only ever contain integers; anything else (fractions,
         // exponents) is a format error, not a value to silently truncate.
