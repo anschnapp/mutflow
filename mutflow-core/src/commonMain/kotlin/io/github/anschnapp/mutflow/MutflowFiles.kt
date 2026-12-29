@@ -464,13 +464,14 @@ private class JsonReader(private val text: String) {
                         'u' -> {
                             if (pos + 4 > text.length) fail("truncated \\u escape")
                             val hex = text.substring(pos, pos + 4)
-                            val code = hex.toIntOrNull(16) ?: fail("invalid \\u escape '$hex'")
-                            sb.append(code.toChar())
+                            if (hex.any { it !in "0123456789abcdefABCDEF" }) fail("invalid \\u escape '$hex'")
+                            sb.append(hex.toInt(16).toChar())
                             pos += 4
                         }
                         else -> fail("invalid escape '\\$esc'")
                     }
                 }
+                in '\u0000'..'\u001f' -> fail("unescaped control character in string")
                 else -> sb.append(ch)
             }
         }
