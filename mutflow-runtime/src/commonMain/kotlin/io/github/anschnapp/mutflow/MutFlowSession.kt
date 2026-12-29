@@ -288,28 +288,46 @@ class MutFlowSession internal constructor(
      * @throws IllegalStateException if no run is active
      */
     fun <T> underTest(block: () -> T): T {
+        val spec = registrySessionSpec()
+        val (result, _) = MutationRegistry.withSession(spec.activeMutation, spec.timeoutMs, spec.onSessionEnd, block)
+        return result
+    }
+
+    /**
+     * Suspending counterpart of [underTest]: same run handling, for a block that suspends.
+     *
+     * @see MutFlow.coUnderTest
+     */
+    suspend fun <T> coUnderTest(block: suspend () -> T): T {
+        val spec = registrySessionSpec()
+        val (result, _) = MutationRegistry.coWithSession(spec.activeMutation, spec.timeoutMs, spec.onSessionEnd, block)
+        return result
+    }
+
+    private class RegistrySessionSpec(
+        val activeMutation: ActiveMutation?,
+        val timeoutMs: Long,
+        val onSessionEnd: (SessionResult) -> Unit
+    )
+
+    private fun registrySessionSpec(): RegistrySessionSpec {
         val run = currentRun
             ?: error("No run active. Call startRun() before underTest().")
 
-        return if (run == 0) {
-            executeBaseline(block)
+        if (run == 0) {
+            // Points are merged from the onSessionEnd hook rather than from the return
+            // value, so that a block which throws (a test asserting an expected
+            // exception) still contributes everything it discovered before throwing.
+            return RegistrySessionSpec(activeMutation = null, timeoutMs = 0, onSessionEnd = ::mergeDiscoveredPoints)
+        }
+
+        val mutation = activeMutation
+        val active = if (discoveredPoints.isEmpty() || mutation == null) {
+            null
         } else {
-            executeMutationRun(run, block)
+            ActiveMutation(pointId = mutation.pointId, variantIndex = mutation.variantIndex)
         }
-    }
-
-    private fun <T> executeBaseline(block: () -> T): T {
-        // Points are merged from the onSessionEnd hook rather than from the return
-        // value, so that a block which throws (a test asserting an expected
-        // exception) still contributes everything it discovered before throwing.
-        val (result, _) = MutationRegistry.withSession(
-            activeMutation = null,
-            onSessionEnd = ::mergeDiscoveredPoints
-        ) {
-            block()
-        }
-
-        return result
+        return RegistrySessionSpec(activeMutation = active, timeoutMs = timeoutMs, onSessionEnd = {})
     }
 
     private fun mergeDiscoveredPoints(sessionResult: SessionResult) {
@@ -330,22 +348,6 @@ class MutFlowSession internal constructor(
                 println("[mutflow] Discovered mutation point: $displayLoc ${point.originalOperator} with ${point.variantCount} variants")
             }
         }
-    }
-
-    private fun <T> executeMutationRun(run: Int, block: () -> T): T {
-        val active = if (discoveredPoints.isEmpty() || activeMutation == null) {
-            null
-        } else {
-            ActiveMutation(
-                pointId = activeMutation!!.pointId,
-                variantIndex = activeMutation!!.variantIndex
-            )
-        }
-
-        val (result, _) = MutationRegistry.withSession(activeMutation = active, timeoutMs = timeoutMs) {
-            block()
-        }
-        return result
     }
 
     // ==================== Per-test wall-clock budget ====================

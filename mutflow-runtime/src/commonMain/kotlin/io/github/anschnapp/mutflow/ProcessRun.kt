@@ -70,18 +70,58 @@ internal class ProcessRun(
 
     fun <T> underTest(block: () -> T): T = when (mode) {
         is ProcessRunMode.Inactive -> block()
-        is ProcessRunMode.Discovery -> runDiscovery(mode, block)
-        is ProcessRunMode.Mutation -> runMutation(mode, block)
+        is ProcessRunMode.Discovery -> {
+            // One registry session per underTest block, exactly like the JVM
+            // baseline (MutFlowSession.underTest): that is what makes a
+            // "touch count" mean "number of underTest blocks that hit the point".
+            val (result, sessionResult) = MutationRegistry.withSession(activeMutation = null, block = block)
+            recordDiscovery(mode, sessionResult)
+            result
+        }
+        is ProcessRunMode.Mutation -> {
+            // runCatching inside the session, instead of try/catch around it:
+            // when a test kills the mutation, the assertion error flies out of
+            // [block], but we still need this session's discovered points to know
+            // whether the active point was actually reached (withSession offers
+            // no result on the exception path - it just rethrows).
+            val (outcome, sessionResult) = MutationRegistry.withSession(
+                activeMutation = mode.activeMutation(),
+                timeoutMs = mode.timeoutMs
+            ) {
+                runCatching(block)
+            }
+            recordMutation(mode, outcome, sessionResult)
+        }
     }
 
-    private fun <T> runDiscovery(mode: ProcessRunMode.Discovery, block: () -> T): T {
-        // One registry session per underTest block, exactly like the JVM
-        // baseline (MutFlowSession.executeBaseline): that is what makes a
-        // "touch count" mean "number of underTest blocks that hit the point".
-        val (result, sessionResult) = MutationRegistry.withSession(activeMutation = null) {
-            block()
+    /** Suspending counterpart of [underTest], with the same per-block bookkeeping. */
+    suspend fun <T> coUnderTest(block: suspend () -> T): T = when (mode) {
+        is ProcessRunMode.Inactive -> block()
+        is ProcessRunMode.Discovery -> {
+            val (result, sessionResult) = MutationRegistry.coWithSession(activeMutation = null, block = block)
+            recordDiscovery(mode, sessionResult)
+            result
         }
+        is ProcessRunMode.Mutation -> {
+            val (outcome, sessionResult) = MutationRegistry.coWithSession(
+                activeMutation = mode.activeMutation(),
+                timeoutMs = mode.timeoutMs
+            ) {
+                // runCatching cannot take a suspending block; this is its expansion.
+                try {
+                    Result.success(block())
+                } catch (e: Throwable) {
+                    Result.failure(e)
+                }
+            }
+            recordMutation(mode, outcome, sessionResult)
+        }
+    }
 
+    private fun ProcessRunMode.Mutation.activeMutation() =
+        ActiveMutation(pointId = pointId, variantIndex = variantIndex)
+
+    private fun recordDiscovery(mode: ProcessRunMode.Discovery, sessionResult: SessionResult) {
         for (point in sessionResult.discoveredPoints) {
             val isNew = point.pointId !in discoveredPoints
             discoveredPoints[point.pointId] = point
@@ -97,25 +137,9 @@ internal class ProcessRun(
         // and a crash mid-suite still leaves a valid file with everything
         // discovered so far. The files are tiny; performance is irrelevant.
         writeDiscovery(mode.discoveryFilePath, discoveredPoints.values.toList(), touchCounts.toMap())
-
-        return result
     }
 
-    private fun <T> runMutation(mode: ProcessRunMode.Mutation, block: () -> T): T {
-        val active = ActiveMutation(pointId = mode.pointId, variantIndex = mode.variantIndex)
-
-        // runCatching inside the session, instead of try/catch around it:
-        // when a test kills the mutation, the assertion error flies out of
-        // [block], but we still need this session's discovered points to know
-        // whether the active point was actually reached (withSession offers
-        // no result on the exception path - it just rethrows).
-        val (outcome, sessionResult) = MutationRegistry.withSession(
-            activeMutation = active,
-            timeoutMs = mode.timeoutMs
-        ) {
-            runCatching(block)
-        }
-
+    private fun <T> recordMutation(mode: ProcessRunMode.Mutation, outcome: Result<T>, sessionResult: SessionResult): T {
         if (sessionResult.discoveredPoints.any { it.pointId == mode.pointId }) {
             touched = true
         }
