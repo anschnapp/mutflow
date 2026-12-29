@@ -1,10 +1,18 @@
 # Changelog
 
-## [Unreleased]
+## [1.10.0]
 ### Added
 - `mutflow { ignore = listOf(...); falsePositive = listOf(...) }` excludes mutations from the build configuration instead of a comment in production code. An entry is a mutation name as mutflow reports it, `(File.kt:line) original → variant`; it excludes only that mutation, and the other mutations on the line keep their names. Whole lines are excluded with a `// mutflow:ignore` comment, which moves with the code; a bare `File.kt:line` entry is reported as malformed. The compiler warns about an entry that no longer matches any mutation, naming it, so entries do not go stale silently after code moves. The entries reach the compiler plugin like `targets` and apply to every target, JVM and Native; the compiler plugin options are `ignore` and `falsePositive`. (#44)
 - `MutFlow.coUnderTest {}`, the suspending counterpart of `underTest {}`. In a coroutine test the action is usually a suspend call inside kotlinx-coroutines-test `runTest { }`, which `underTest {}` cannot take, so tests wrapped the whole `runTest` and had their Arrange step mutated too. `coUnderTest` wraps only the action, may suspend and resume on other threads, and shares one lock with `underTest`. On the JVM the registry lock is now a one-permit semaphore instead of a monitor, so a suspended block can release it from the thread it resumed on; a nested session on the same thread still fails with "Session already active". A block that a mutant leaves suspended forever is closed when its run ends, with a warning, so the mutants after it are not falsely reported as killed. No new module and no kotlinx-coroutines dependency. (#48)
 - In `ACCUMULATE` mode, an abandoned test leaves `<TestClass>.abort.json` in the results directory (`MUTFLOW_RESULTS_DIR`, else `build/mutflow/results`). The test JVM exits before the class writes its results file, so a tool reading the directory had nothing that said which test and mutation stopped the run. The file uses the `MutflowFiles` JSON format (`buildAbortJson` / `parseAbortJson`) with `testClass`, `testId`, `mutation` (null if none was active), `limitMs`, `graceMs` and the `message`; it is written best effort before the exit. The abort itself fails the test task, so `mutflowAccumulateReport` does not run after it; run separately on that directory, the report leaves the file out of the merge and fails listing every abort, regardless of `failOnSurvivors`. (#42)
+
+### Fixed
+- Malformed mutation result files are rejected instead of being read with a wrong value. The reader accepted `01` as variant index 1, non-ASCII digits, a raw newline inside a test class name, and `\u+041` as `A`. It now fails with a `MutflowFileFormatException`, so the Gradle report can name the broken file. (#54)
+
+### Contributors
+A warm welcome to @ShiroKSH, whose first contribution to mutflow makes the result file reader strict: two precise fixes, each with a regression test that failed before it (#54).
+
+Thanks to @trancee for all three features in this release, and above all for the great findings behind them. Each one started as a precise report from using mutflow on real projects: a setup step that was mutated along with the code under test, so mutants counted as killed without the behaviour being checked (#48, #52), equivalent mutants that could only be excluded by editing production code (#44, #51), and an aborted run that left tools without the test and mutation that caused it (#42, #53).
 
 ## [1.9.0]
 ### Added
