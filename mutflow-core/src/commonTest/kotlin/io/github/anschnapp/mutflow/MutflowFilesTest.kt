@@ -219,6 +219,31 @@ class MutflowFilesTest {
     }
 
     @Test
+    fun parserRejectsInvalidJsonIntegers() {
+        fun parse(index: String) = MutflowFiles.parseResultJson(
+            """{"formatVersion":1,"pointId":"p","variantIndex":$index,"touched":true,"timedOut":false}"""
+        )
+
+        assertEquals(0, parse("-0").variantIndex)
+        assertEquals(10, parse("10").variantIndex)
+        for (index in listOf("01", "-01", "1\u0662")) {
+            assertFailsWith<MutflowFileFormatException>(index) { parse(index) }
+        }
+    }
+
+    @Test
+    fun parserRejectsMalformedJsonStrings() {
+        fun parse(name: String) = MutflowFiles.parseSessionResultsJson(
+            """{"formatVersion":1,"testClass":"$name","mutations":[]}"""
+        )
+
+        assertEquals("A\n", parse("\\u0041\\n").testClass)
+        for (name in listOf("a\nb", "a\tb", "\\u+041", "\\u-001", "\\u00\u0661A")) {
+            assertFailsWith<MutflowFileFormatException> { parse(name) }
+        }
+    }
+
+    @Test
     fun parserRejectsMissingFields() {
         val e = assertFailsWith<MutflowFileFormatException> {
             MutflowFiles.parseResultJson("{\"formatVersion\":1,\"pointId\":\"a\",\"variantIndex\":0,\"touched\":true}")
