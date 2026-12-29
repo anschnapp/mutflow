@@ -2,18 +2,34 @@ package io.github.anschnapp.mutflow
 
 import java.util.Collections
 import java.util.concurrent.ConcurrentHashMap
+import java.util.concurrent.Semaphore
 
 // JVM actuals for Platform.kt. These are verbatim the primitives the
 // pre-KMP MutationRegistry used, so the JVM path behaves identically.
 
 internal actual fun nanoTime(): Long = System.nanoTime()
 
-// Same single global lock object the registry had before the KMP split;
-// it only moved from a field inside the MutationRegistry object to this file.
-private val registryLock = Any()
+// A one-permit semaphore rather than a monitor: `coWithSession` holds the lock
+// across suspension points, and the coroutine may resume and release it on
+// another thread, which a `synchronized` block or a ReentrantLock forbids.
+// acquireUninterruptibly keeps the waiting behavior of `synchronized`.
+private val registryLock = Semaphore(1)
 
-internal actual fun <T> withRegistryLock(block: () -> T): T =
-    synchronized(registryLock) { block() }
+// The thread that took the lock, so that a nested session on that thread fails
+// fast as it did under `synchronized`, instead of waiting for itself forever.
+@Volatile
+private var registryLockHolder: Thread? = null
+
+internal actual fun acquireRegistryLock() {
+    check(registryLockHolder !== Thread.currentThread()) { "Session already active" }
+    registryLock.acquireUninterruptibly()
+    registryLockHolder = Thread.currentThread()
+}
+
+internal actual fun releaseRegistryLock() {
+    registryLockHolder = null
+    registryLock.release()
+}
 
 internal actual fun <E> threadSafeMutableListOf(): MutableList<E> =
     Collections.synchronizedList(mutableListOf())
