@@ -226,7 +226,7 @@ class MutflowFilesTest {
 
         assertEquals(0, parse("-0").variantIndex)
         assertEquals(10, parse("10").variantIndex)
-        for (index in listOf("01", "-01", "1\u0662")) {
+        for (index in listOf("01", "-01", "1\u0662", "\u0661")) {
             assertFailsWith<MutflowFileFormatException>(index) { parse(index) }
         }
     }
@@ -238,7 +238,9 @@ class MutflowFilesTest {
         )
 
         assertEquals("A\n", parse("\\u0041\\n").testClass)
-        for (name in listOf("a\nb", "a\tb", "\\u+041", "\\u-001", "\\u00\u0661A")) {
+        // Space is the first character after the rejected control range.
+        assertEquals("a b", parse("a b").testClass)
+        for (name in listOf("a\nb", "a\tb", "a\u0000b", "a\u001fb", "\\u+041", "\\u-001", "\\u00\u0661A")) {
             assertFailsWith<MutflowFileFormatException> { parse(name) }
         }
     }
