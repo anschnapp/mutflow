@@ -24,6 +24,13 @@ object MutflowFiles {
     const val FORMAT_VERSION: Int = 1
 
     /**
+     * Suffix of the abort file an ACCUMULATE run leaves in the results
+     * directory next to the `<TestClass>.json` results files:
+     * `<TestClass>.abort.json`. See [buildAbortJson].
+     */
+    const val ABORT_FILE_SUFFIX: String = ".abort.json"
+
+    /**
      * Builds the discovery file content.
      *
      * @param points All mutation points discovered during the baseline run,
@@ -152,6 +159,27 @@ object MutflowFiles {
     }
 
     /**
+     * Builds the abort file of the JVM accumulate mode: what a test class leaves
+     * in the results directory when one of its tests ignored the interrupt past
+     * the test budget's grace period and the test JVM exits. The process ends
+     * before the class writes its results file, so this is the only record of
+     * the run in that directory. The report task lists it and fails the build.
+     *
+     * The fields carry what a tool needs without parsing [AbortContent.message],
+     * whose wording may change.
+     */
+    fun buildAbortJson(abort: AbortContent): String = buildString {
+        append("{\"formatVersion\":").append(FORMAT_VERSION)
+        append(",\"testClass\":").append(jsonString(abort.testClass))
+        append(",\"testId\":").append(jsonString(abort.testId))
+        append(",\"mutation\":").append(abort.mutation?.let(::jsonString) ?: "null")
+        append(",\"limitMs\":").append(abort.limitMs)
+        append(",\"graceMs\":").append(abort.graceMs)
+        append(",\"message\":").append(jsonString(abort.message))
+        append("}\n")
+    }
+
+    /**
      * Encodes [value] as a JSON string literal, including the surrounding
      * quotes. Escapes the two mandatory characters (`"` and `\`) plus all
      * control characters below U+0020, per the JSON spec. Operator strings
@@ -267,6 +295,25 @@ object MutflowFiles {
         return SessionResultsContent(testClass = root.stringField("testClass"), mutations = records)
     }
 
+    /**
+     * Parses an abort file produced by [buildAbortJson].
+     *
+     * @throws MutflowFileFormatException if the content is not valid JSON, is
+     *   missing fields, or was written by an incompatible runtime version
+     */
+    fun parseAbortJson(text: String): AbortContent {
+        val root = parseRootObject(text, "abort")
+        checkFormatVersion(root, "abort")
+        return AbortContent(
+            testClass = root.stringField("testClass"),
+            testId = root.stringField("testId"),
+            mutation = root.nullableStringField("mutation"),
+            limitMs = root.longField("limitMs"),
+            graceMs = root.longField("graceMs"),
+            message = root.stringField("message")
+        )
+    }
+
     private fun parseRootObject(text: String, fileKind: String): Map<*, *> {
         val value = try {
             JsonReader(text).readSingleValue()
@@ -294,6 +341,15 @@ object MutflowFiles {
     private fun Map<*, *>.stringField(name: String): String =
         field(name) as? String
             ?: throw MutflowFileFormatException("Field \"$name\" is not a string")
+
+    private fun Map<*, *>.nullableStringField(name: String): String? {
+        if (!containsKey(name)) throw MutflowFileFormatException("Missing field \"$name\"")
+        val value = get(name) ?: return null
+        return value as? String ?: throw MutflowFileFormatException("Field \"$name\" is not a string or null")
+    }
+
+    private fun Map<*, *>.longField(name: String): Long =
+        field(name) as? Long ?: throw MutflowFileFormatException("Field \"$name\" is not an integer")
 
     private fun Map<*, *>.intField(name: String): Int =
         (field(name) as? Long)?.let {
@@ -367,6 +423,25 @@ data class MutationRecord(
 data class SessionResultsContent(
     val testClass: String,
     val mutations: List<MutationRecord>
+)
+
+/**
+ * Parsed content of an abort file (see [MutflowFiles.buildAbortJson]).
+ *
+ * @property testClass Fully qualified name of the test class whose run was abandoned
+ * @property testId The test that did not return, as passed to `runTest`
+ * @property mutation Display name of the active mutation, or null if none was active
+ * @property limitMs The test's wall-clock budget in that run
+ * @property graceMs How long mutflow waited after the first interrupt before exiting
+ * @property message The `[mutflow] ABORT:` diagnostic printed to the console
+ */
+data class AbortContent(
+    val testClass: String,
+    val testId: String,
+    val mutation: String?,
+    val limitMs: Long,
+    val graceMs: Long,
+    val message: String
 )
 
 /**

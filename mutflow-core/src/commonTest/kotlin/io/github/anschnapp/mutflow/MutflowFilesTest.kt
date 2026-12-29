@@ -157,6 +157,41 @@ class MutflowFilesTest {
     }
 
     @Test
+    fun abortJsonRoundTripsThroughParser() {
+        val abort = AbortContent(
+            testClass = "sample.LoopTest",
+            testId = "waits \"forever\"",
+            mutation = "(Loop.kt:9) < → <=",
+            limitMs = 3_000_000_000L,
+            graceMs = 10_000L,
+            message = "[mutflow] ABORT: test 'waits' has not returned.\nSecond line"
+        )
+
+        assertEquals(abort, MutflowFiles.parseAbortJson(MutflowFiles.buildAbortJson(abort)))
+    }
+
+    @Test
+    fun abortJsonWithoutMutationWritesNullAndRoundTrips() {
+        val abort = AbortContent("sample.LoopTest", "waits", null, 100L, 300L, "[mutflow] ABORT: test 'waits'")
+
+        val json = MutflowFiles.buildAbortJson(abort)
+
+        assertEquals(
+            "{\"formatVersion\":1,\"testClass\":\"sample.LoopTest\",\"testId\":\"waits\",\"mutation\":null," +
+                "\"limitMs\":100,\"graceMs\":300,\"message\":\"[mutflow] ABORT: test 'waits'\"}\n",
+            json
+        )
+        assertEquals(abort, MutflowFiles.parseAbortJson(json))
+    }
+
+    @Test
+    fun abortParserRejectsAMissingMutationField() {
+        val json = "{\"formatVersion\":1,\"testClass\":\"t\",\"testId\":\"i\",\"limitMs\":1,\"graceMs\":1,\"message\":\"m\"}"
+        val error = assertFailsWith<MutflowFileFormatException> { MutflowFiles.parseAbortJson(json) }
+        assertTrue("mutation" in error.message!!, error.message)
+    }
+
+    @Test
     fun parserRejectsUnknownMutationStatus() {
         val json = "{\"formatVersion\":1,\"testClass\":\"t\",\"mutations\":[" +
             "{\"pointId\":\"p\",\"variantIndex\":0,\"displayName\":\"d\",\"status\":\"MAYBE\",\"killedBy\":[]}]}"

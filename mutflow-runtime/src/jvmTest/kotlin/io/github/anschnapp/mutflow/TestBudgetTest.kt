@@ -1,5 +1,7 @@
 package io.github.anschnapp.mutflow
 
+import java.io.File
+import java.nio.file.Files
 import java.util.concurrent.CountDownLatch
 import java.util.concurrent.TimeUnit
 import kotlin.test.AfterTest
@@ -28,13 +30,21 @@ class TestBudgetTest {
     private fun checkPoint(pointId: String = "budget.Target_0"): Int? =
         MutationRegistry.check(pointId, 1, "Target.kt:1", "a", "b")
 
-    private fun session(budget: TestBudget, loopTimeoutMs: Long = 60_000): MutFlowSession {
+    private fun session(
+        budget: TestBudget,
+        loopTimeoutMs: Long = 60_000,
+        verificationMode: VerificationMode = VerificationMode.STRICT,
+        resultsDirectory: String? = null
+    ): MutFlowSession {
         val id = MutFlow.createSession(
             selection = Selection.MostLikelyStable,
             shuffle = Shuffle.PerChange,
             maxRuns = Int.MAX_VALUE,
             timeoutMs = loopTimeoutMs,
-            testBudget = budget
+            testBudget = budget,
+            verificationMode = verificationMode,
+            testClassName = "budget.AbandonedTest",
+            resultsDirectory = resultsDirectory
         )
         return checkNotNull(MutFlow.getSession(id))
     }
@@ -158,15 +168,64 @@ class TestBudgetTest {
     @Test
     fun `a test that ignores interruption past the grace period is abandoned`() {
         val session = session(TestBudget(factor = 1, slackMs = 100, graceMs = 300))
-        session.baseline("ignores", sleepMs = 10)
-        session.startMutationRun()
+
+        val message = session.abandonOneTest()
+
+        assertTrue("ABORT" in message, message)
+        assertTrue("'ignores'" in message, message)
+    }
+
+    @Test
+    fun `an abandoned test in ACCUMULATE mode leaves the diagnostic in the results directory`() {
+        val dir = Files.createTempDirectory("mutflow-abort").toFile()
+        try {
+            val resultsDirectory = File(dir, "nested").path
+            val session = session(
+                TestBudget(factor = 1, slackMs = 100, graceMs = 300),
+                verificationMode = VerificationMode.ACCUMULATE,
+                resultsDirectory = resultsDirectory
+            )
+
+            val message = session.abandonOneTest()
+
+            val file = File(resultsDirectory, "budget.AbandonedTest${MutflowFiles.ABORT_FILE_SUFFIX}")
+            val abort = MutflowFiles.parseAbortJson(file.readText())
+            assertEquals("budget.AbandonedTest", abort.testClass)
+            assertEquals("ignores", abort.testId)
+            assertTrue(abort.mutation != null && "with mutation ${abort.mutation} active" in message, message)
+            assertTrue(abort.limitMs >= 110 && "its ${abort.limitMs} ms budget" in message, message)
+            assertEquals(300L, abort.graceMs)
+            assertEquals(message, abort.message)
+        } finally {
+            dir.deleteRecursively()
+        }
+    }
+
+    @Test
+    fun `an abandoned test outside ACCUMULATE mode writes no file`() {
+        val dir = Files.createTempDirectory("mutflow-abort").toFile()
+        try {
+            val session = session(TestBudget(factor = 1, slackMs = 100, graceMs = 300), resultsDirectory = dir.path)
+
+            session.abandonOneTest()
+
+            assertEquals(emptyList(), dir.list().orEmpty().toList())
+        } finally {
+            dir.deleteRecursively()
+        }
+    }
+
+    /** Runs one mutation run of a test that ignores its interrupt until abandoned; returns the diagnostic. */
+    private fun MutFlowSession.abandonOneTest(): String {
+        baseline("ignores", sleepMs = 10)
+        startMutationRun()
 
         val abandoned = CountDownLatch(1)
         var message: String? = null
-        session.onTestAbandoned = { message = it; abandoned.countDown() }
+        onTestAbandoned = { message = it; abandoned.countDown() }
 
         assertFailsWith<MutationTimedOutException> {
-            session.runTest("ignores") {
+            runTest("ignores") {
                 // Stands in for code that swallows the interrupt and keeps waiting.
                 while (abandoned.count > 0) {
                     try {
@@ -178,8 +237,7 @@ class TestBudgetTest {
         }
 
         assertTrue(abandoned.await(5, TimeUnit.SECONDS), "abandon handler ran")
-        assertTrue("ABORT" in message!!, message)
-        assertTrue("'ignores'" in message, message)
+        return checkNotNull(message)
     }
 
     @Test

@@ -21,7 +21,10 @@ import org.gradle.work.DisableCachingByDefault
 @DisableCachingByDefault(because = "a verdict must be recomputed from the current test results on every run")
 abstract class MutflowReport : DefaultTask() {
 
-    /** Where the test task wrote one `<TestClass>.json` per mutation-tested class. */
+    /**
+     * Where the test task wrote one `<TestClass>.json` per mutation-tested class, and a
+     * `<TestClass>.abort.json` for each class whose JVM exited on an abandoned test.
+     */
     @get:Internal
     abstract val resultsDirectory: DirectoryProperty
 
@@ -40,8 +43,18 @@ abstract class MutflowReport : DefaultTask() {
     @TaskAction
     fun report() {
         val dir = resultsDirectory.get().asFile
-        val files = dir.listFiles { file -> file.isFile && file.name.endsWith(".json") }.orEmpty().sortedBy { it.name }
+        val jsonFiles = dir.listFiles { file -> file.isFile && file.name.endsWith(".json") }.orEmpty().sortedBy { it.name }
+        val (abortFiles, files) = jsonFiles.partition { it.name.endsWith(MutflowFiles.ABORT_FILE_SUFFIX) }
+        val aborts = abortFiles.map { file ->
+            try {
+                MutflowFiles.parseAbortJson(file.readText())
+            } catch (e: MutflowFileFormatException) {
+                throw GradleException("mutflow: cannot read abort file ${file.name}: ${e.message}", e)
+            }
+        }
+        val abortMessage = aborts.takeIf { it.isNotEmpty() }?.let(ResultsMerge::buildAbortMessage)
         if (files.isEmpty()) {
+            if (abortMessage != null) throw GradleException(abortMessage)
             throw GradleException(
                 "mutflow: no results in $dir. Results are written by test classes running in ACCUMULATE " +
                     "verification mode (mutflow { verificationMode = \"ACCUMULATE\" }, or MUTFLOW_VERIFICATION_MODE=ACCUMULATE)."
@@ -64,6 +77,8 @@ abstract class MutflowReport : DefaultTask() {
             .filter { it.isNotEmpty() }
             .forEach { logger.lifecycle(it) }
 
-        ResultsMerge.buildFailureMessage(results, failOnSurvivors.get())?.let { throw GradleException(it) }
+        // Aborts fail the build regardless of failOnSurvivors: a class with no results is not a verdict.
+        val failures = listOfNotNull(abortMessage, ResultsMerge.buildFailureMessage(results, failOnSurvivors.get()))
+        if (failures.isNotEmpty()) throw GradleException(failures.joinToString("\n\n"))
     }
 }
